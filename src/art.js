@@ -1,5 +1,3 @@
-import { aisles, width } from './map.js'
-
 const ink = '#382743',
   skin = '#f7b77f',
   hair = '#603346'
@@ -112,7 +110,8 @@ function shelf(c, x, y) {
   box(c, 37, 78, 26, 9, 2, '#fff8d2')
 }
 
-export function draw(canvas, players, focus) {
+export function draw(canvas, players, focus, { cells, w: width }) {
+  const aisles = cells.match(new RegExp('.{' + width + '}', 'g'))
   const c = canvas.getContext('2d')
   const tile = players[focus]
   const left = Math.min(width - 9, Math.max(0, tile % width - 4))

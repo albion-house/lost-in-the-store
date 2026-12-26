@@ -150,36 +150,120 @@ input {
 form a {
   margin-top: 3rem;
 }
-#pad {
-  width: min(90vw, 51svh);
+#stick {
+  --x: 0;
+  --y: 0;
+  width: min(78vw, 42svh);
   aspect-ratio: 1;
+  margin: 2svh auto 1svh;
+  border-radius: 50%;
+  background: radial-gradient(#ffffff26 0 34%, #10112c66 35%);
+  border: 0.5svh solid var(--accent);
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 2%;
-  margin: 3svh auto;
+  place-items: center;
+  touch-action: none;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+#stick i {
+  width: 42%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0.6svh #10112c;
+  pointer-events: none;
+  transform: translate(calc(var(--x) * 62%), calc(var(--y) * 62%));
+}
+#pad {
+  width: min(78vw, 42svh);
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3%;
+  margin: 1.5svh auto 0;
+  user-select: none;
+  -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
 #pad button {
-  font-size: min(11vw, 6svh);
-  padding: 0;
+  font-size: min(7vw, 3.6svh);
+  padding: 0.35em 0;
   background: var(--accent);
   box-shadow: 0 0.15em #10112c;
 }
 #pad button:active {
   transform: translateY(0.1em);
 }
-#pad button:first-child {
-  grid-column: 2;
+#controls {
+  padding-bottom: 7svh;
 }
-#pad button:nth-child(2) {
-  grid-column: 1;
+footer {
+  position: fixed;
+  inset: auto 0 0;
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  padding: 0.5rem 0.7rem;
+  pointer-events: none;
 }
-#pad button:nth-child(3) {
-  grid-column: 3;
+footer > * {
+  pointer-events: auto;
 }
-#pad button:last-child {
-  grid-column: 2;
+footer button,
+footer a {
+  width: auto;
+  margin: 0;
+  padding: 0.3em 0.9em;
+  border-radius: 2em;
+  font-size: max(0.875rem, 1.9vh);
+  color: #fff9dc;
+  background: #10112cb3;
+  box-shadow: none;
+  touch-action: manipulation;
+}
+footer a {
+  margin-left: auto;
+  text-decoration: none;
+}
+#again {
+  margin-top: 1em;
+  width: auto;
+  padding: 0.5em 1.4em;
+  margin-inline: auto;
+  background: var(--ink);
+  color: #fff9dc;
+  box-shadow: 0 0.2em #ba6440;
+  touch-action: manipulation;
+}
+:focus-visible {
+  outline: 0.25rem solid white;
+  outline-offset: 0.15rem;
+}
+.log {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 0 1.2rem 4rem;
+  text-align: left;
+  font-weight: 500;
+}
+.log h2 {
+  margin-top: 2em;
+  color: var(--gold);
+}
+.log h2 a,
+.log > a {
+  display: inline;
+  font-size: inherit;
+  margin: 0;
+}
+.log time {
+  font-size: 1rem;
+  font-weight: 500;
+  margin-left: 0.6em;
+  color: #fff9dc;
+}
+.log li {
+  margin: 0.5em 0;
 }
 #controls canvas {
   height: 14svh;

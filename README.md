@@ -6,12 +6,19 @@ enter the six digits. All three browsers need access to the private Site.
 Use **Join by code** or **Use as TV** if a browser guesses the wrong screen.
 
 The first phone moves Parent on the left. The second moves Baby on the right.
-Tap or hold a direction, go around the shelves and meet on one tile. All three
-screens say **Found each other!** Open the Site root for a new game.
+Hold and drag the joystick, or use the arrow buttons or arrow keys, go around
+the shelves and meet on one tile. All three screens say **Found each other!**
+Press **Play again** on any screen for a new, bigger store. Both phones stay
+paired and keep their roles. **Fullscreen** fills the TV.
 
-The browser reconnects automatically. Reloading the same URL keeps the room.
-The same phone browser remembers its seat unless someone takes it after 12
-seconds offline. Rooms last one hour. Creating a room clears expired rows.
+Every screen shows the version, such as 0.2.0 · Replay, linked to the
+[changelog](src/changelog.html) the Site serves at /changelog.
+[version.js](src/version.js) names the release.
+
+The browser reconnects automatically. **Reload**, or reloading the same URL,
+keeps the room. The same phone browser remembers its seat unless someone takes
+it after 12 seconds offline. Rooms last one hour from their last new round.
+Creating a room clears expired rows.
 
 ## Local playtest
 
@@ -25,9 +32,12 @@ npm test
 
 [play.test.mjs](test/play.test.mjs) opens the actual Worker in Miniflare with
 local D1. Three isolated Chromium contexts use the player UI. One decodes the
-rendered QR and the other enters the code. They check walls, reload a phone
-and the TV, then walk to a reunion over real WebSockets. Set PREVIEW=1 to
-save the lobby under ~/.cache/lost-in-the-store/tv.png. No hosted access needed.
+rendered QR and the other enters the code. They check walls, the joystick's
+hold, turn, release and blur, fullscreen, the Reload buttons and the version,
+then walk to a reunion over real WebSockets and play two more rounds. A second
+playtest starts from a table and room as 0.1.0 wrote them. Set PREVIEW=1 to
+save the TV and a phone under ~/.cache/lost-in-the-store. No hosted access
+needed.
 
 ## Build and sync
 
@@ -37,6 +47,7 @@ produce site/dist/server/index.js and the matching dist/chatgpt copy.
 [hosting.json](site/.openai/hosting.json) identifies the existing private Site
 and its DB binding. [worker.js](src/worker.js) accepts WebSocketPair connections.
 Only the Worker moves players. D1 checks walls and the win condition atomically.
+[map.js](src/map.js) generates each round's store, which the room's row keeps.
 The TV asks for snapshots over its socket every 150 ms, so clients may land on
 different isolates. [sitesync.json](sitesync.json) declares no collections
 because transient room state stays in D1.
