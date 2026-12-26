@@ -23,13 +23,20 @@
   <button>Join game</button><a href="/?tv">Use as TV</a></form>
   <div id="controls" hidden>
     <canvas width="130" height="130"></canvas><h2></h2>
-    <div id="pad">
-      <button aria-label="up">▲</button><button aria-label="left">◀</button>
-      <button aria-label="right">▶</button><button aria-label="down">▼</button>
+    <div id="stick" aria-hidden="true"><i></i></div>
+    Hold and drag to move
+    <div id="pad" role="group" aria-label="Move with buttons">
+      <button aria-label="left">◀</button><button aria-label="up">▲</button>
+      <button aria-label="down">▼</button><button aria-label="right">▶</button>
     </div>
-    Tap or hold to move
   </div>
 </main>
 <div id="status" role="status"></div>
-<div id="win" hidden><div>♥<h2>Found each other!</h2>Big hugs all around!</div></div>
+<div id="win" hidden><div>♥<h2>Found each other!</h2>Big hugs all around!
+  <button id="again">Play again</button></div></div>
+<footer>
+  <button id="reload">Reload</button>
+  <button id="full" hidden>Fullscreen</button>
+  <a id="version" href="/changelog#{{version}}">{{label}}</a>
+</footer>
 </body></html>
