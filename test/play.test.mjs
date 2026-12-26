@@ -192,41 +192,49 @@ test(
         centre[1] + y * stick.width * 0.4
       )
     }
-    const settled = async () => {
+    // After the stick stops, Parent stands still, somewhere straight along dir.
+    const settled = async (from, dir, knob = '') => {
       await tv.waitForTimeout(400)
       const now = await tile(0)
       await tv.waitForTimeout(600)
       assert.equal(await tile(0), now, 'still moving after the stick stopped')
-      assert.equal(
-        await parent.locator('#stick').evaluate(e => e.style.cssText),
-        ''
-      )
+      const steps = (now - from) / step(dir, map.w)
+      assert.ok(Number.isInteger(steps) && steps > 0, from + ' ' + dir + ' ' + now)
+      if (knob !== null)
+        assert.equal(
+          await parent.locator('#stick').evaluate(e => e.style.cssText),
+          knob
+        )
       return now
     }
-    let [dir, next] = toward(map, starts[0], starts[1])
+    const leaves = from =>
+      tv.locator(`section:first-child canvas:not([data-tile="${from}"])`).waitFor()
+    let from = starts[0]
+    let [dir, next] = toward(map, from, starts[1])
     await parent.mouse.move(...centre)
     await parent.mouse.down()
     await tv.waitForTimeout(300)
-    await at(0, starts[0])
+    await at(0, from)
     await push(dir)
-    await at(0, next)
-    // Dragging to another heading turns without lifting the thumb.
-    let from = next
-    ;[dir, next] = toward(map, from, starts[1])
+    await leaves(from)
+    // Back to the middle stops Parent without lifting the thumb.
+    await parent.mouse.move(...centre)
+    from = await settled(from, dir, null)
+    // Dragging to a new heading walks again, and letting go stops.
+    ;[dir] = toward(map, from, starts[1])
     await push(dir)
-    await at(0, next)
+    await leaves(from)
     await parent.mouse.up()
-    from = await settled()
-    assert.notEqual(from, starts[0])
+    from = await settled(from, dir)
 
     // Losing focus stops a held stick too.
-    ;[dir, next] = toward(map, from, starts[1])
+    ;[dir] = toward(map, from, starts[1])
     await parent.mouse.move(...centre)
     await parent.mouse.down()
     await push(dir)
-    await at(0, next)
+    await leaves(from)
     await parent.evaluate(() => window.dispatchEvent(new Event('blur')))
-    from = await settled()
+    from = await settled(from, dir)
     await parent.mouse.up()
 
     // Arrow keys move the baby.
@@ -254,6 +262,21 @@ test(
       [2, tv, b => b.click()]
     ]) {
       const before = map
+      // Another screen that only knows the room code cannot start the round.
+      const stranger = new WebSocket(url.replace('http', 'ws') + '/ws/' + code)
+      const reply = () =>
+        new Promise(resolve =>
+          stranger.addEventListener('message', e => resolve(JSON.parse(e.data)), {
+            once: true
+          })
+        )
+      await new Promise(resolve => stranger.addEventListener('open', resolve))
+      for (const text of ['tv', 'again', 'tv ' + crypto.randomUUID(), 'again']) {
+        stranger.send(text)
+        const seen = await reply()
+        assert.deepEqual([seen.round, seen.a], [round - 1, seen.b])
+      }
+      stranger.close()
       await button(presser.getByRole('button', { name: 'Play again' }))
       await tv.locator(`canvas[data-round="${round}"]`).first().waitFor()
       for (const page of [tv, parent, baby])
@@ -326,6 +349,8 @@ test(
     await tap(baby, 'left')
     for (const page of [tv, parent, baby])
       await page.getByText('Found each other!').waitFor()
+    // This TV never held a host key, so only the seated phones offer a reset.
+    assert.equal(await tv.getByRole('button', { name: 'Play again' }).count(), 0)
     await parent.getByRole('button', { name: 'Play again' }).tap()
     await tv.locator('canvas[data-round="1"]').first().waitFor()
     assert.equal((await store()).w, 21)

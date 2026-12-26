@@ -86,7 +86,7 @@ function render({ a, b, online, role, round, w, maze }) {
     won = a === b
     $('#win').hidden = !won
     stop()
-    if (won) $('#again').focus()
+    if (won && !$('#again').hidden) $('#again').focus()
   }
 }
 function connect(code) {
@@ -105,7 +105,10 @@ function connect(code) {
     const id = 'player-' + code
     if (!tv && !localStorage.getItem(id))
       localStorage.setItem(id, crypto.randomUUID())
-    send(tv ? 'tv' : localStorage.getItem(id))
+    const host = localStorage.getItem('host-' + code)
+    // Only the TV that opened the room may start a new round.
+    $('#again').hidden = tv && !host
+    send(tv ? (host ? 'tv ' + host : 'tv') : localStorage.getItem(id))
     let asked = 0
     timer = setInterval(() => {
       if (Date.now() - received > 8000) ws.close()
@@ -146,7 +149,9 @@ async function host() {
   if (!/^\d{6}$/.test(code)) {
     try {
       const response = await fetch('/rooms', { method: 'POST' })
-      code = (await response.json()).code
+      const room = await response.json()
+      code = room.code
+      localStorage.setItem('host-' + code, room.host)
       history.replaceState(null, '', '/?tv=' + code)
     } catch {
       status.textContent = 'Opening the store…'

@@ -18,7 +18,7 @@ const lease = 12000
 const hour = 3600000
 // Rooms from 0.1.0 can reconnect before anyone creates a new room, so every
 // request path waits for the columns 0.2.0 added.
-const added = ['maze TEXT', 'w INTEGER', 'round INTEGER DEFAULT 0']
+const added = ['maze TEXT', 'w INTEGER', 'round INTEGER DEFAULT 0', 'host TEXT']
 let ready
 const upgrade = db =>
   (ready ??= (async () => {
@@ -27,7 +27,7 @@ const upgrade = db =>
         added.join(', ') +
         ')'
     )
-    const check = () => db.prepare('SELECT maze, w, round FROM games').first()
+    const check = () => db.prepare('SELECT maze, w, round, host FROM games').first()
     try {
       await check()
     } catch {
@@ -47,6 +47,8 @@ async function create(db) {
   await upgrade(db)
   const now = Date.now()
   const store = generate()
+  // Only the TV that opened the room, or a seated phone, may start a round.
+  const host = crypto.randomUUID()
   await db
     .prepare('DELETE FROM games WHERE expires < ?')
     .bind(now)
@@ -57,11 +59,11 @@ async function create(db) {
     )
     const result = await db
       .prepare(
-        'INSERT OR IGNORE INTO games(code,expires,a,b,maze,w) VALUES(?,?,?,?,?,?)'
+        'INSERT OR IGNORE INTO games(code,expires,a,b,maze,w,host) VALUES(?,?,?,?,?,?,?)'
       )
-      .bind(code, now + hour, ...store.starts, store.cells, store.w)
+      .bind(code, now + hour, ...store.starts, store.cells, store.w, host)
       .run()
-    if (result.meta.changes) return Response.json({ code })
+    if (result.meta.changes) return Response.json({ code, host })
   }
   return new Response('Try again', { status: 503 })
 }
@@ -93,7 +95,10 @@ function connect(db, code) {
           .first()
       let row
       if (!role) {
-        if (data === 'tv') role = 'tv'
+        if (/^tv( [a-f0-9-]{36})?$/.test(data)) {
+          role = 'tv'
+          key = data.slice(3)
+        }
         else if (/^[a-f0-9-]{36}$/.test(data)) {
           key = data
           // Renew the same seat first, including after both leases have expired.
@@ -116,13 +121,15 @@ function connect(db, code) {
       }
       if (role && data === 'again') {
         // Only a finished round resets, so a second press changes nothing.
-        // The phones keep their keys, so they keep their roles.
+        // The phones keep their keys, so they keep their roles. A TV that
+        // only knows the room code cannot reset it.
         const store = generate()
         await db
           .prepare(
             `UPDATE games SET maze=?, w=?, a=?, b=?, round=COALESCE(round,0)+1, expires=?
-          WHERE code=? AND expires>? AND a=b` +
-              (key ? ` AND ${role}key=?` : '')
+          WHERE code=? AND expires>? AND a=b AND ${
+            role === 'tv' ? 'host' : role + 'key'
+          }=?`
           )
           .bind(
             store.cells,
@@ -131,7 +138,7 @@ function connect(db, code) {
             now + hour,
             code,
             now,
-            ...(key ? [key] : [])
+            key
           )
           .run()
       }
