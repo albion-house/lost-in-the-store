@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Find the Baby</title><link rel="stylesheet" href="/style.css">
+<script defer src="/game.js"></script></head>
+<body>
+<header><h1>Find the <em>Baby</em></h1></header>
+<main hidden id="tv">
+  <div class="boards">
+    <section><h2>Parent <small id="a">Waiting</small></h2><canvas width="900" height="700" aria-label="Parent view"></canvas></section>
+    <section><h2>Baby <small id="b">Waiting</small></h2><canvas width="900" height="700" aria-label="Baby view"></canvas></section>
+  </div>
+  <div id="ticket">
+    <div id="qr"></div><div><strong>Scan with two phones</strong><br>or enter this code on the same Site</div>
+    <output id="code"></output>
+  </div>
+  <h2 id="goal" hidden>Meet on the same tile!</h2>
+  <a href="/?join" id="switch">Join by code</a>
+</main>
+<main id="phone" hidden>
+  <form><label for="room">Enter the TV code</label>
+  <input inputmode="numeric" autocomplete="off" id="room" required pattern="[0-9]{6}" maxlength="6" placeholder="000000">
+  <button>Join game</button><a href="/?tv">Use as TV</a></form>
+  <div id="controls" hidden>
+    <canvas width="130" height="130"></canvas><h2></h2>
+    <div id="pad">
+      <button aria-label="up">▲</button><button aria-label="left">◀</button>
+      <button aria-label="right">▶</button><button aria-label="down">▼</button>
+    </div>
+    Tap or hold to move
+  </div>
+</main>
+<div id="status" role="status"></div>
+<div id="win" hidden><div>♥<h2>Found each other!</h2>Big hugs all around!</div></div>
+</body></html>
