@@ -174,13 +174,15 @@ test(
     const starts = [await tile(0), await tile(1)]
     assert.ok(distances(map.cells, map.w, starts[0]).get(starts[1]) >= 36)
 
-    // A shelf stops the arrow buttons.
+    // A shelf stops the arrow buttons. A start at a crossing has none beside it.
     const wall = directions.find(
       dir => map.cells[starts[0] + step(dir, map.w)] === '#'
     )
-    await tap(parent, wall)
-    await tv.waitForTimeout(350)
-    await at(0, starts[0])
+    if (wall) {
+      await tap(parent, wall)
+      await tv.waitForTimeout(350)
+      await at(0, starts[0])
+    }
 
     // Hold the joystick toward the baby. Parent keeps walking until release.
     const stick = await parent.locator('#stick').boundingBox()

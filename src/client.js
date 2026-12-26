@@ -25,7 +25,7 @@ const send = data => {
 }
 // One heading moves at one pace, whether it comes from the stick, a button
 // or a key. A button or key steps at once, so no tap is lost. A dragged stick
-// waits out a very recent step, so wiggling it is no faster than holding it.
+// waits out the pace since the last step, so wiggling it is no faster than holding it.
 function steer(dir, tap) {
   if (dir === heading) return
   heading = dir
@@ -35,7 +35,7 @@ function steer(dir, tap) {
     moved = Date.now()
     send(heading)
   }
-  const wait = tap ? 0 : moved + 150 - Date.now()
+  const wait = tap ? 0 : moved + pace - Date.now()
   const start = () => {
     go()
     repeat = setInterval(go, pace)
@@ -86,7 +86,13 @@ function render({ a, b, online, role, round, w, maze }) {
     won = a === b
     $('#win').hidden = !won
     stop()
-    if (won && !$('#again').hidden) $('#again').focus()
+    // A thumb still on the stick must not start the next round by accident.
+    $('#again').disabled = true
+    if (won)
+      setTimeout(() => {
+        $('#again').disabled = false
+        if (!$('#again').hidden) $('#again').focus()
+      }, 1000)
   }
 }
 function connect(code) {
@@ -112,11 +118,12 @@ function connect(code) {
     let asked = 0
     timer = setInterval(() => {
       if (Date.now() - received > 8000) ws.close()
-      else if (!won || !tv || Date.now() - asked > 900) {
+      // The TV follows play closely. Everyone watches a win screen for a reset.
+      else if (Date.now() - asked >= (won ? 600 : tv ? 0 : 1500)) {
         asked = Date.now()
         send('sync')
       }
-    }, tv ? 150 : 1500)
+    }, 150)
   }
   ws.onmessage = e => {
     received = Date.now()
@@ -124,6 +131,8 @@ function connect(code) {
     status.textContent = state.error || ''
     if (!state.error) return render(state)
     failed = true
+    won = false
+    $('#win').hidden = true
     ws.close()
     if (tv) {
       history.replaceState(null, '', '/?tv')
