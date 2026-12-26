@@ -1,0 +1,226 @@
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+:root {
+  --ink: #202145;
+  --gold: #ffcf4c;
+  --mint: #54e0be;
+  --pink: #ff88a6;
+}
+body {
+  margin: 0;
+  text-align: center;
+  color: #fff9dc;
+  font: 700 1.15rem ui-rounded, 'Arial Rounded MT Bold', system-ui, sans-serif;
+  background: radial-gradient(#ffffff0b 2px, transparent 2px) 0 0/24px 24px,
+    linear-gradient(155deg, #38376c, #181b3a);
+  min-height: 100svh;
+}
+header:before {
+  content: '';
+  display: block;
+  height: 2.3vh;
+  background: repeating-linear-gradient(90deg, #ff718b 0 5vw, #fff2cf 5vw 10vw);
+  box-shadow: 0 0.6vh #15163355;
+}
+h1 {
+  font-size: clamp(2rem, min(6vw, 8vh), 6rem);
+  letter-spacing: -0.05em;
+  margin: 1.3vh 0 2vh;
+  font-weight: 1000;
+  line-height: 1.1;
+  text-shadow: 0 0.07em #bc456b, 0 0.12em var(--ink);
+  transform: rotate(-2deg);
+}
+em {
+  color: var(--gold);
+}
+.boards {
+  display: flex;
+  gap: 2vw;
+  justify-content: center;
+}
+section {
+  --accent: var(--mint);
+  width: min(47vw, 65vh);
+  border-radius: 2.7vh;
+  overflow: hidden;
+  border: 0.65vh solid var(--accent);
+  background: var(--accent);
+  box-shadow: 0 0.9vh #111331;
+}
+section + section {
+  --accent: var(--pink);
+}
+h2 {
+  margin: 0;
+  font-size: clamp(1.2rem, 3.6vh, 3rem);
+  font-weight: 1000;
+}
+section h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--ink);
+  padding: 0 1.5vw 0.6vh;
+}
+small {
+  font-size: max(0.875rem, 2vh);
+  background: #fff9dc;
+  border-radius: 2em;
+  padding: 0.18em 0.85em;
+}
+section canvas {
+  width: 100%;
+  display: block;
+  border-radius: 1.6vh;
+}
+#ticket {
+  display: inline-flex;
+  gap: 2vw;
+  align-items: center;
+  text-align: left;
+  margin: 2.7vh auto 0;
+  background: #fff8dc;
+  color: var(--ink);
+  border-radius: 2vh;
+  padding: 0.7vh 2vw 0.7vh 0.7vh;
+  font-size: max(1rem, 2vh);
+  box-shadow: 0 0.7vh #111331;
+}
+strong {
+  font-size: 3.1vh;
+  font-weight: 1000;
+}
+#qr svg {
+  height: 16vh;
+  width: 16vh;
+  display: block;
+  border-radius: 1vh;
+}
+output {
+  font: 1000 5vh monospace;
+  letter-spacing: 0.1em;
+  padding: 1vh 0 1vh 2vw;
+  border-left: 0.4vh dashed #bcb4ae;
+}
+a {
+  display: block;
+  color: inherit;
+  margin: 1.6vh auto;
+  font-size: 1rem;
+  width: fit-content;
+}
+#goal {
+  margin: 5vh auto;
+  color: var(--gold);
+}
+#phone {
+  padding: 3svh 1rem;
+}
+form {
+  margin: 9vh auto;
+  max-width: 22rem;
+  font-size: 1.6rem;
+}
+button,
+input {
+  display: block;
+  font: inherit;
+  color: var(--ink);
+  background: var(--gold);
+  border: 0;
+  border-radius: 1.2rem;
+  width: 100%;
+  padding: 0.7em;
+  box-shadow: 0 0.25em #ba6440;
+  touch-action: none;
+}
+input {
+  background: white;
+  letter-spacing: 0.15em;
+  text-align: center;
+  margin: 1em 0;
+  box-shadow: none;
+  font-size: 2rem;
+}
+form a {
+  margin-top: 3rem;
+}
+#pad {
+  width: min(90vw, 51svh);
+  aspect-ratio: 1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2%;
+  margin: 3svh auto;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+#pad button {
+  font-size: min(11vw, 6svh);
+  padding: 0;
+  background: var(--accent);
+  box-shadow: 0 0.15em #10112c;
+}
+#pad button:active {
+  transform: translateY(0.1em);
+}
+#pad button:first-child {
+  grid-column: 2;
+}
+#pad button:nth-child(2) {
+  grid-column: 1;
+}
+#pad button:nth-child(3) {
+  grid-column: 3;
+}
+#pad button:last-child {
+  grid-column: 2;
+}
+#controls canvas {
+  height: 14svh;
+}
+#controls h2,
+#status {
+  color: var(--accent, var(--gold));
+}
+#win {
+  position: fixed;
+  inset: 0;
+  background: #16122bc9;
+  display: grid;
+  place-items: center;
+}
+#win div {
+  background: var(--gold);
+  color: var(--ink);
+  padding: 4vmin;
+  border-radius: 3rem;
+  border: 1vmin solid white;
+  transform: rotate(-3deg);
+  font-size: clamp(1rem, 4vmin, 3rem);
+}
+#win h2 {
+  font-size: 7vmin;
+  letter-spacing: -0.05em;
+}
+@media (max-width: 720px) {
+  #ticket {
+    flex-wrap: wrap;
+    justify-content: center;
+    max-width: 96vw;
+  }
+  output {
+    border: 0;
+  }
+  small {
+    padding: 0.1em 0.3em;
+  }
+  section h2 {
+    flex-direction: column;
+  }
+}
