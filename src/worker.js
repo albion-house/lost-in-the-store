@@ -2,7 +2,9 @@ import html from './index.html'
 import css from './style.css'
 import changelog from './changelog.html'
 import { advance, bodies, coast, raise, reunited, starts } from './showroom/sim.js'
-import { bill, bumped } from './showroom/breakables.js'
+import { bill, bumped, clumsy } from './showroom/breakables.js'
+import { busy, flight, landing, rearm, sprung, windup } from './showroom/traps.js'
+import { blocked, PARENT } from './showroom/kit.js'
 import classic from './classic/worker.js'
 import pack from 'kit:pack'
 import colliders from 'kit:colliders'
@@ -36,9 +38,13 @@ const added = [
   'ap TEXT',
   'bp TEXT',
   'won INTEGER DEFAULT 0',
-  // What the baby has knocked over: a JSON list of "round:id", so a list left
-  // behind by a round that is over counts for nothing.
-  'broke TEXT'
+  // What has been knocked over: a JSON list of "round:id:who", so a list left
+  // behind by a round that is over counts for nothing. who is a for Parent
+  // and b for Baby; an entry from before 0.8.0 has none and was the baby's.
+  'broke TEXT',
+  // The baby's last ride on springy furniture: [round, id, from x, from z,
+  // time it was set off, ids set off this round].
+  'flew TEXT'
 ]
 const placed = (code, round, now) =>
   starts(code, round).map(pose => JSON.stringify([...pose, 0, 0, now]))
@@ -50,7 +56,7 @@ const upgrade = db =>
         added.join(', ') +
         ')'
     )
-    const check = () => db.prepare('SELECT maze, w, round, host, ap, bp, won, broke FROM games').first()
+    const check = () => db.prepare('SELECT maze, w, round, host, ap, bp, won, broke, flew FROM games').first()
     try {
       await check()
     } catch {
@@ -168,7 +174,7 @@ function connect(db, code) {
         // only knows the room code cannot reset it.
         await db
           .prepare(
-            `UPDATE games SET ap=?, bp=?, won=0, broke=NULL, round=COALESCE(round,0)+1, expires=?
+            `UPDATE games SET ap=?, bp=?, won=0, broke=NULL, flew=NULL, round=COALESCE(round,0)+1, expires=?
           WHERE code=? AND expires>? AND won=1 AND ${
             seat ? seat + 'key' : 'host'
           }=?`
@@ -191,13 +197,22 @@ function connect(db, code) {
       const stand = {},
         left = {},
         gaze = {}
-      // Only the baby's own phone records a fall, as it reports each stretch
-      // of crawling, so nothing is missed and nothing is recorded twice.
-      const broke = JSON.parse(row.broke || '[]')
-        .map(String)
-        .filter(entry => entry.startsWith(round + ':'))
-        .map(entry => entry.slice(entry.indexOf(':') + 1))
+      // A phone records only what its own player knocks over, as it reports
+      // each stretch of walking, so nothing is missed or recorded twice.
+      const tally = text =>
+        JSON.parse(text || '[]')
+          .map(entry => String(entry).split(':'))
+          .filter(entry => entry[0] === String(round))
+      const record = tally(row.broke)
+      const broke = record.map(entry => entry[1]),
+        by = record.map(entry => (entry[2] === 'a' ? 'a' : 'b'))
       const fell = []
+      // A ride belongs to its round, as the bill does. While it lasts the
+      // baby's phone moves nothing.
+      const rode = JSON.parse(row.flew || 'null')
+      const last = rode?.[0] === round ? rode : null
+      let fly = last && now - last[4] < busy * 1000 ? last : null
+      let launch
       for (const who of ['a', 'b']) {
         // The gaze and the push up or down came last, in 0.8.0: an older row
         // reads as looking level.
@@ -210,18 +225,61 @@ function connect(db, code) {
           [x, z, heading],
           [turn, forward, strafe],
           seconds,
-          who === 'b' && seat === 'b'
-            ? (x, z) => fell.push(...bumped(x, z, [...broke, ...fell]))
-            : undefined
+          who !== seat
+            ? undefined
+            : who === 'a'
+            ? (x, z) => fell.push(...bumped(x, z, [...broke, ...fell], clumsy))
+            : (x, z) => {
+                // Once thrown, the rest of this stretch of crawling never happened.
+                if (launch) return
+                fell.push(...bumped(x, z, [...broke, ...fell]))
+                const trap = sprung(x, z)
+                if (!trap || (last && now - last[4] < rearm * 1000)) return
+                const to = landing(trap, (x, z) => !blocked(colliders, PARENT, x, z))
+                if (to) launch = { trap, from: [x, z], to }
+              }
         )
         gaze[who] = raise(looked, lift, seconds)
         left[who] = moving ? coast - seconds : 0
       }
+      if (launch) {
+        // The baby is where it will land from this moment. Every screen draws
+        // the ride there from the time it was set off.
+        const [, , facing] = stand.b
+        const next = [
+          round,
+          launch.trap.id,
+          ...launch.from,
+          now,
+          [...new Set([...(last?.[5] ?? []), launch.trap.id])]
+        ]
+        // The baby lands still, looking up or down as before.
+        const landed = JSON.stringify([...launch.to, facing, 0, 0, now, 0, gaze.b, 0])
+        const { meta } = await db
+          .prepare(
+            `UPDATE games SET bp=?, flew=? WHERE code=? AND bkey=? AND COALESCE(round,0)=? AND won=0 AND bp=?`
+          )
+          .bind(landed, JSON.stringify(next), code, key, round, row.bp)
+          .run()
+        // Another message from this phone got there first. It answers.
+        if (!meta.changes) return
+        fly = next
+        row.flew = JSON.stringify(next)
+        stand.b = [...launch.to, facing]
+        held.b = JSON.parse(landed)
+        left.b = 0
+        row.bp = landed
+      }
+      const aloft = fly && now - fly[4] < (windup + flight) * 1000
+      // Coming down beside something knocks it over, as crawling into it does.
+      if (seat === 'b' && !row.won && !aloft)
+        fell.push(...bumped(stand.b[0], stand.b[1], [...broke, ...fell]))
       // m turn forward strafe lift. Pages from before 0.7.0 send no strafe,
       // and pages from before 0.8.0 no lift.
       const push = /^m (-?[01](?:\.\d\d?)?) (-?[01](?:\.\d\d?)?)(?: (-?[01](?:\.\d\d?)?))?(?: (-?[01](?:\.\d\d?)?))?$/.exec(data)
       let won = Boolean(row.won)
-      if (!won && reunited(colliders, stand.a, stand.b)) {
+      // Nobody is found in mid-air. Once down, a giggling baby can be.
+      if (!won && !aloft && reunited(colliders, stand.a, stand.b)) {
         // Both stop where they met. If either moved since the read, the next
         // message from any screen decides again.
         const stopped = ['a', 'b'].map(who =>
@@ -242,30 +300,49 @@ function connect(db, code) {
       }
       if (fell.length) {
         // Its own write, so a fall never waits on a move or on the reunion.
+        // Both phones may record at once: add to the list as it stands now.
         broke.push(...fell)
-        await db
-          .prepare(
-            `UPDATE games SET broke=? WHERE code=? AND bkey=? AND COALESCE(round,0)=?`
-          )
-          .bind(JSON.stringify(broke.map(id => round + ':' + id)), code, key, round)
-          .run()
+        by.push(...fell.map(() => seat))
+        for (let text = row.broke, tries = 0; tries < 3; tries++) {
+          const list = tally(text).map(entry => entry.join(':'))
+          for (const id of fell)
+            if (!list.some(entry => entry.split(':')[1] === id)) list.push(`${round}:${id}:${seat}`)
+          const { meta } = await db
+            .prepare(
+              `UPDATE games SET broke=? WHERE code=? AND ${seat}key=? AND COALESCE(round,0)=? AND COALESCE(broke,'')=?`
+            )
+            .bind(JSON.stringify(list), code, key, round, text || '')
+            .run()
+          if (meta.changes) break
+          text = (await read())?.broke
+        }
       }
       if (seat) {
-        if (push && !won) {
+        if (push && !won && !(seat === 'b' && fly)) {
           // The push a phone sends holds from now until its next message.
           const [turn, forward, strafe, lift] = [push[1], push[2], push[3] ?? 0, push[4] ?? 0].map(n =>
             Math.max(-1, Math.min(1, Number(n)))
           )
           held[seat] = [...stand[seat], turn, forward, now, strafe, gaze[seat], lift]
           left[seat] = turn || forward || strafe || lift ? coast : 0
+          // A push worked out before a ride began must not move the baby
+          // back off its landing: it is written only if no ride has started
+          // since this message read the room.
           const { meta } = await db
             .prepare(
               `UPDATE games SET ${seat}time=?, ${seat}p=? WHERE code=? AND expires>?
-            AND ${seat}key=? AND COALESCE(round,0)=? AND won=0`
+            AND ${seat}key=? AND COALESCE(round,0)=? AND won=0
+            AND (?='a' OR COALESCE(flew,'')=?)`
             )
-            .bind(now, JSON.stringify(held[seat]), code, now, key, round)
+            .bind(now, JSON.stringify(held[seat]), code, now, key, round, seat, row.flew || '')
             .run()
-          if (!meta.changes) return send({ error: 'Room closed. Join again.' })
+          if (!meta.changes) {
+            const fresh = await read()
+            if (seat !== 'b' || !fresh || (fresh.flew || '') === (row.flew || ''))
+              return send({ error: 'Room closed. Join again.' })
+            // The ride began meanwhile. Its own message answers.
+            return
+          }
         } else
           await db
             .prepare(
@@ -294,7 +371,14 @@ function connect(db, code) {
         won,
         // What has fallen this round, and the bill for it in dollars.
         broke,
-        cost: bill(broke)
+        // Who knocked each one over, in the same order: a or b.
+        by,
+        cost: bill(broke),
+        // The ride the baby is on: the piece, where it was set off and the
+        // seconds since. The landing is where p says the baby is.
+        fly: fly && !won ? [fly[1], fly[2], fly[3], (now - fly[4]) / 1000] : null,
+        // Every piece set off this round. They stay sprung, as evidence.
+        sprung: last || fly ? (fly ?? last)[5] : []
       })
     } catch {
       ws.close(1011, 'Retry')

@@ -19,6 +19,9 @@ import { best, framing, stand } from './camera.js'
 import { createBaby, createParent } from './people.js'
 import { createProps } from './props.js'
 import { createParty } from './party.js'
+import { createSprings } from './springs.js'
+import { breakables, tag } from './breakables.js'
+import { traps } from './traps.js'
 
 const PAL = {
   oat: '#f1e6d4', cream: '#f7f0e4', hazel: '#7a5239', hazelDark: '#573a29', forest: '#24443a',
@@ -239,6 +242,8 @@ export async function open({ canvas, pack, where, marks, progress }) {
   scene.add(props.group)
   const party = createParty(THREE, { calm: matchMedia('(prefers-reduced-motion: reduce)').matches })
   scene.add(party.group)
+  const springs = createSprings(THREE, flat)
+  scene.add(springs.group)
 
   // What a camera must stay out of and see past: every collision box, and
   // the furniture nobody bumps into, such as a shelf of boxes or a wall cabinet.
@@ -269,7 +274,7 @@ export async function open({ canvas, pack, where, marks, progress }) {
     scene.add(p.body.group, p.shadow)
     p.cam.rotation.order = 'YXZ'
     p.frame = framing[p.who]
-    Object.assign(p, { x: 0, z: 0, a: 0, off: [0, 0, 0], bob: 0, said: null, face: 0, idle: 0, gaze: 0, yaw: 0, tilt: p.frame.tilt, back: p.frame.far })
+    Object.assign(p, { rise: 0, peek: 0, fell: null, x: 0, z: 0, a: 0, off: [0, 0, 0], bob: 0, said: null, face: 0, idle: 0, gaze: 0, yaw: 0, tilt: p.frame.tilt, back: p.frame.far })
   }
   people[0].cam.layers.enable(2); people[1].cam.layers.enable(1)
 
@@ -353,7 +358,22 @@ export async function open({ canvas, pack, where, marks, progress }) {
     el.lastElementChild.textContent = d < 10 ? d.toFixed(1) + ' m' : Math.round(d) + ' m'
   }
 
-  let last = performance.now(), slow = 0, grade = -1, won = false
+  // A fall or a spring, shown to whoever caused it: words that float in
+  // their half of the screen where it happened, and a glance that way if it
+  // is off to the side or behind.
+  const notices = []
+  function notice(who, [x, y, z], text, glance = true) {
+    const p = people[who === 'a' ? 0 : 1]
+    const el = document.createElement('div')
+    el.className = 'fall'
+    el.dataset.who = who
+    el.textContent = text
+    canvas.after(el)
+    notices.push({ el, p, at: [x, y, z], age: 0 })
+    if (glance) p.fell = { x, z, age: 0 }
+  }
+  const drop = n => { n.el.remove(); notices.splice(notices.indexOf(n), 1) }
+  let last = performance.now(), slow = 0, grade = -1, won = false, riding, known, flying
   function frame(time) {
     requestAnimationFrame(frame)
     if (!people[0].said) return
@@ -375,24 +395,33 @@ export async function open({ canvas, pack, where, marks, progress }) {
     // Switching views glides the camera out from the eyes, or back in.
     mix += ((third ? 1 : 0) - mix) * (1 - Math.exp(-dt * 7))
     if (Math.abs((third ? 1 : 0) - mix) < 0.002) mix = third ? 1 : 0
+    // The baby's ride on springy furniture, if one is under way.
+    const air = won ? null : springs.update(dt)
+    if (air && air.part !== riding && air.part !== 'windup') people[1].body.play('giggle')
+    if (air && !riding) people[1].body.play('startle')
+    riding = air?.part
     for (const p of people) {
       const [x, z, a] = predicted(p)
+      const up = p.who === 'b' ? air : null
+      p.rise = up ? up.y : 0
       // A correction from the Worker eases in, so the camera never snaps.
       const fade = Math.exp(-dt * 10)
       p.off = p.off.map(v => v * fade)
-      const nx = x + p.off[0], nz = z + p.off[1]
+      const nx = up ? up.x : x + p.off[0], nz = up ? up.z : z + p.off[1]
       const moved = Math.hypot(nx - p.x, nz - p.z)
       // The body faces where it travels: a step sideways or backwards shows
       // as a walk that way, while the camera stays behind the heading.
-      const going = !won && moved > 0.3 * dt ? Math.atan2(nx - p.x, nz - p.z) : null
+      const going = !won && !up && moved > 0.3 * dt ? Math.atan2(nx - p.x, nz - p.z) : null
       p.bob += moved
       const turning = Math.abs(turn(p.a, a + p.off[2])) > 0.3 * dt
       p.x = nx; p.z = nz; p.a = a + p.off[2]
       // Standing still in the open, they look about for each other: round one
       // way, then the other, so the camera behind them sees a face.
       // Any push still held, looking up or down included, is not standing still.
+      // Nor is a ride through the air, or the moment after knocking something
+      // over, when the view glances at it: the body faces its heading again.
       const pushing = p.said[3] || p.said[4] || p.said[6] || p.said[8]
-      p.idle = going !== null || turning || pushing || won || low(p.x, p.z) ? 0 : p.idle + dt
+      p.idle = going !== null || turning || pushing || won || up || p.fell || low(p.x, p.z) ? 0 : p.idle + dt
       const glance = p.idle > 1.3 ? (Math.floor((p.idle - 1.3) / 2.8) % 2 ? -2.05 : 2.05) : 0
       p.face += turn(p.face, going ?? p.a + glance) * (1 - Math.exp(-dt * (going !== null ? 11 : glance ? 2.4 : 6)))
       // Moving against the way the body faces counts as a negative speed.
@@ -406,8 +435,10 @@ export async function open({ canvas, pack, where, marks, progress }) {
       p.body.found(won)
       place()
       const held = won && p.who === 'b' && other.body.carry
-      p.body.walk((ahead ? 1 : -1) * moved / Math.max(dt, 1e-3), dt, held || low(p.x, p.z))
+      p.body.walk(up ? 0 : (ahead ? 1 : -1) * moved / Math.max(dt, 1e-3), dt, held || (!up && low(p.x, p.z)))
       place()
+      // In the air: off the floor and leaning back into the throw.
+      if (up) { p.body.group.position.y = up.y; p.body.group.rotation.x = up.lean }
       if (held) {
         held.updateWorldMatrix(true, false)
         const ease = Math.min(1, since * 2.5)
@@ -418,28 +449,40 @@ export async function open({ canvas, pack, where, marks, progress }) {
       p.shadow.position.set(p.x, 0.025, p.z)
       const baby = p.who === 'b'
       const wob = baby ? Math.sin(p.bob * 9) * 0.014 : Math.sin(p.bob * 4.4) * 0.022
+      // A glance: for a moment the view turns toward what just fell, unless
+      // it is already in front, then comes back.
+      let aside = 0
+      if (p.fell) {
+        p.fell.age += dt
+        const way = turn(p.a, Math.atan2(p.fell.x - p.x, p.fell.z - p.z))
+        if (p.fell.age < 1.3 && Math.abs(way) > 0.35 && Math.hypot(p.fell.x - p.x, p.fell.z - p.z) > 0.25) aside = way
+        if (p.fell.age > 1.3 || won) p.fell = null
+      }
+      p.peek += (aside - p.peek) * (1 - Math.exp(-dt * 6))
+      if (Math.abs(p.peek) < 0.002 && !aside) p.peek = 0
       // From behind: the camera swings round after the heading, leans to the
       // height that gives the best view, comes in at once when something
       // would be in the way and drifts back out when the way is clear.
       const f = p.frame
       // The gaze eases in like the heading, and levels out for the hug.
       p.gaze += ((won ? 0 : gazing(p)) - p.gaze) * (1 - Math.exp(-dt * 14))
-      p.yaw += turn(p.yaw, p.a) * (1 - Math.exp(-dt * 8))
+      p.yaw += turn(p.yaw, p.a + p.peek) * (1 - Math.exp(-dt * 8))
       p.tilt += (best(sight, f, p.x, p.z, p.yaw) - p.tilt) * (1 - Math.exp(-dt * 3.5))
       const [cx, cy, cz, far] = stand(sight, f, p.x, p.z, p.yaw, p.tilt, Math.min(f.far, p.back + dt * 1.8))
       p.back = far
       if (mix < 1) {
-        p.cam.position.set(p.x + Math.sin(p.a) * p.lead, p.eye + wob, p.z + Math.cos(p.a) * p.lead)
-        p.cam.rotation.set(p.pitch + p.gaze * tips.eyes, p.a + Math.PI, baby ? Math.sin(p.bob * 4.5) * 0.02 : 0)
+        p.cam.position.set(p.x + Math.sin(p.a) * p.lead, p.eye + wob + p.rise, p.z + Math.cos(p.a) * p.lead)
+        p.cam.rotation.set(p.pitch + p.gaze * tips.eyes, p.a + p.peek + Math.PI, baby ? Math.sin(p.bob * 4.5) * 0.02 : 0)
         eyes.copy(p.cam.quaternion); v3.copy(p.cam.position)
       }
       if (mix > 0) {
         // Close in, or looking down from high up, it aims at the player; with
         // room, a little ahead of them, so they sit low in the picture.
         const lead = f.ahead * Math.min(1, far / f.far) * Math.cos(p.tilt)
-        p.cam.position.set(cx, cy, cz)
+        // A baby in the air takes the camera up with it.
+        p.cam.position.set(cx, cy + p.rise * 0.75, cz)
         p.cam.up.set(0, 1, 0)
-        p.cam.lookAt(p.x + Math.sin(p.yaw) * lead, f.look, p.z + Math.cos(p.yaw) * lead)
+        p.cam.lookAt(p.x + Math.sin(p.yaw) * lead, f.look + p.rise * 0.85, p.z + Math.cos(p.yaw) * lead)
         p.cam.rotateX(p.gaze * tips.behind[p.who])
         if (mix < 1) { p.cam.position.lerpVectors(v3, p.cam.position, mix); p.cam.quaternion.slerpQuaternions(eyes, p.cam.quaternion, mix) }
       }
@@ -463,11 +506,16 @@ export async function open({ canvas, pack, where, marks, progress }) {
     canvas.dataset.party = party.showing.join()
     canvas.dataset.shot = won ? 'reunion' : 'split'
     canvas.dataset.baby = people[1].body.pose
+    // The baby's ride and height off the floor, for anyone reading the page.
+    canvas.dataset.ride = air ? air.part : ''
+    canvas.dataset.peek = people.map(p => p.peek.toFixed(2)).join(' ')
+    canvas.dataset.lift = people[1].rise.toFixed(2)
     // How far the drawn baby leans off level, in radians, for anyone reading the page.
     const lean = new THREE.Vector3(0, 1, 0).applyQuaternion(people[1].body.group.quaternion)
     canvas.dataset.tilt = Math.acos(Math.min(1, lean.y)).toFixed(2)
     if (won) {
       const parent = people[0]
+      for (const n of [...notices]) drop(n)
       if (since === dt) shot.userData.from = film(parent)
       const [a, far] = shot.userData.from
       // Start close and draw back as Parent stands up with the baby.
@@ -488,6 +536,21 @@ export async function open({ canvas, pack, where, marks, progress }) {
       if (p.cw !== half || p.ch !== h) { p.composer.setPixelRatio(renderer.getPixelRatio()); p.composer.setSize(half, h); p.cw = half; p.ch = h }
       p.composer.render(dt)
     })
+    // Each notice rises a little over where it happened, kept inside the
+    // half of the player it is for and below the bill at the top.
+    for (const n of [...notices]) {
+      n.age += dt
+      if (n.age > 3.4) { drop(n); continue }
+      const mine = n.p.who === 'a' ? 0 : w - half
+      v3.set(n.at[0], n.at[1] + 0.45 + n.age * 0.12, n.at[2]).project(n.p.cam)
+      const behind = v3.z > 1
+      const sx = behind ? 0 : Math.max(-0.62, Math.min(0.62, v3.x)), sy = behind ? -0.45 : Math.max(-0.6, Math.min(0.34, v3.y))
+      // Long names stay whole: the words never cross into the other half.
+      const room = Math.min(half / 2, n.el.offsetWidth / 2 + 10)
+      const px = Math.max(mine + room, Math.min(mine + half - room, mine + (sx * 0.5 + 0.5) * half))
+      n.el.style.transform = `translate(${px}px, ${(0.5 - sy * 0.5) * h}px) translate(-50%, -50%)`
+      n.el.style.opacity = Math.min(1, n.age * 6, (3.4 - n.age) * 2)
+    }
     mark(marks[0], people[0], people[1], 0, half, h)
     mark(marks[1], people[1], people[0], w - half, half, h)
     people.forEach((p, i) => (where[i].textContent = roomAt(p.x, p.z)))
@@ -497,9 +560,27 @@ export async function open({ canvas, pack, where, marks, progress }) {
   return {
     // The Worker's answer: for each player x, z, heading, the push still
     // held and the seconds it has left.
-    hear(poses, found = false, broke = []) {
+    // fly is the baby's ride, if any, and sprung every piece set off so far.
+    // by says who knocked each thing in broke over, a or b, in the same order.
+    hear(poses, found = false, broke = [], fly = null, sprung = [], by = []) {
       won = found
       props.set(broke, !people[0].said)
+      springs.hear(fly, sprung, poses[1])
+      // What is new since the last answer is shown to whoever did it. The
+      // first answer only says how things already are.
+      if (known && !found)
+        broke.forEach((id, i) => {
+          if (known.includes(id)) return
+          const thing = breakables.find(b => b.id === id)
+          notice(by[i] === 'a' ? 'a' : 'b', thing.at, tag(thing))
+        })
+      if (known && fly && !flying && !found) {
+        const { at } = traps.find(t => t.id === fly[0])
+        // No glance: the view rides along with the baby.
+        notice('b', [at[0], 0.6, at[1]], 'Boing!', false)
+      }
+      known = broke
+      flying = Boolean(fly)
       people.forEach((p, i) => {
         const first = !p.said
         const [sx, sz, sa] = first ? [] : predicted(p)

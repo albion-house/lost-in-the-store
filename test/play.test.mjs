@@ -9,8 +9,9 @@ import { PNG } from 'pngjs'
 import { best, framing, stand as cameraAt, roof } from '../src/showroom/camera.js'
 import { layout } from '../src/showroom/layout.js'
 import { advance, bodies, raise, reach, reunited, starts, tip } from '../src/showroom/sim.js'
-import { ROUTE, SHORTCUTS, STARTS, blocked, BABY } from '../src/showroom/kit.js'
-import { bill, breakables, bumped } from '../src/showroom/breakables.js'
+import { ROUTE, SHORTCUTS, STARTS, STORE, blocked, BABY, PARENT } from '../src/showroom/kit.js'
+import { busy, flight, landing, rearm, ride, sprung, traps, windup } from '../src/showroom/traps.js'
+import { bill, breakables, bumped, clumsy } from '../src/showroom/breakables.js'
 import { nickname, version } from '../src/version.js'
 import { aim, dead } from '../src/stick.js'
 
@@ -45,7 +46,10 @@ async function party(t) {
   const errors = []
   for (const page of [tv, parent, baby]) {
     page.setDefaultTimeout(15000)
-    page.on('pageerror', e => errors.push(e.message))
+    page.on('pageerror', e => {
+      errors.push(e.message)
+      if (process.env.PREVIEW) console.log('page error:', e.stack)
+    })
     page.on('websocket', ws =>
       assert.match(ws.url().slice(url.length - 2), /^(\/classic)?\/ws\/\d{6}$/)
     )
@@ -120,13 +124,46 @@ async function party(t) {
       before = now
     }
   }
+  // Messages that last a few seconds are easy to miss on a busy machine, so
+  // each page keeps its own record of them as it draws: what its status line
+  // and the bill's last line have said, and every notice floating on the TV
+  // with whose it is, where it sat and where the bill was then.
+  const watch = page =>
+    page.evaluate(() => {
+      if (window.said) return
+      const said = (window.said = { status: [], fell: [], notices: {} })
+      const box = el => {
+        const { x, y, width, height } = el.getBoundingClientRect()
+        return { x, y, width, height }
+      }
+      const look = () => {
+        for (const id of ['status', 'fell']) {
+          const text = document.querySelector('#' + id)?.textContent
+          if (text && !said[id].includes(text)) said[id].push(text)
+        }
+        for (const el of document.querySelectorAll('.fall'))
+          if (Number(el.style.opacity) > 0.9)
+            said.notices[el.dataset.who + ' ' + el.textContent] ??= { at: box(el), bill: box(document.querySelector('#damage')) }
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+  // Waits until a page has said something, and returns what it recorded.
+  const heard = async (page, kind, text) =>
+    (
+      await page.waitForFunction(
+        ([kind, text]) =>
+          kind === 'notices' ? window.said.notices[text] : window.said[kind].some(line => line.includes(text)),
+        [kind, text]
+      )
+    ).jsonValue()
   const found = state =>
     Promise.all(
       [tv, parent, baby].map(page =>
         page.getByText('Found each other!').waitFor({ state })
       )
     )
-  return { browser, mf, url, tv, parent, baby, errors, pose, stand, hold, thumbs, still, found }
+  return { browser, mf, url, tv, parent, baby, errors, pose, stand, hold, thumbs, still, found, watch, heard }
 }
 
 const { colliders } = layout()
@@ -317,7 +354,8 @@ test('a gaze rises and falls at one rate, stops at its bounds and stays where it
 test('the baby can reach every breakable thing and bumps each once', () => {
   assert.ok(breakables.length >= 5)
   for (const { id, price, near: [x0, z0, x1, z1] } of breakables) {
-    assert.ok(price > 0 && Number.isInteger(price))
+    // The toy tower is free. Everything else has a price.
+    assert.ok(Number.isInteger(price) && (id === 'blocks' ? price === 0 : price > 0))
     // Somewhere on its patch of floor the baby can be.
     let reachable = false
     for (let x = x0 + 0.05; x < x1; x += 0.1)
@@ -330,17 +368,326 @@ test('the baby can reach every breakable thing and bumps each once', () => {
     assert.deepEqual(bumped(x0 - 0.01, z, []), [])
   }
   // No starting place sets anything off.
-  for (let round = 0; round < STARTS.length; round++)
+  for (let round = 0; round < STARTS.length; round++) {
     assert.deepEqual(bumped(...starts('123456', round)[1].slice(0, 2), []), [])
+    assert.deepEqual(bumped(...starts('123456', round)[0].slice(0, 2), [], clumsy), [])
+  }
+  // A grown-up can knock each one over too, by brushing past it or bumping
+  // what it stands on, from a little farther out than a baby.
+  for (const { id, near: [x0, z0, x1, z1] } of breakables) {
+    let reachable = false
+    for (let x = x0 - 0.5; x < x1 + 0.5; x += 0.02)
+      for (let z = z0 - 0.5; z < z1 + 0.5; z += 0.02)
+        reachable ||= !blocked(colliders, PARENT, x, z) && bumped(x, z, [], clumsy).includes(id)
+    assert.ok(reachable, 'a grown-up cannot knock over the ' + id)
+    assert.deepEqual(bumped(x0 - 0.41, (z0 + z1) / 2, [], clumsy), [])
+  }
+  // Walking the marked route down its middle costs nothing.
+  for (let i = 1; i < ROUTE.length; i++) {
+    const [x, z] = ROUTE[i - 1], [tx, tz] = ROUTE[i]
+    for (let k = 0; k <= 1; k += 0.01)
+      assert.deepEqual(bumped(x + (tx - x) * k, z + (tz - z) * k, [], clumsy), [], 'route leg ' + i)
+  }
   assert.equal(bill(['plates', 'lamp']), 225)
   assert.equal(bill([]), 0)
 })
+
+test('springy furniture throws the baby somewhere safe and never the parent', () => {
+  const fits = (x, z) => !blocked(colliders, PARENT, x, z)
+  assert.ok(traps.length >= 2)
+  assert.ok(rearm > busy)
+  for (const trap of traps) {
+    const { id, at, near: [x0, z0, x1, z1] } = trap
+    // The patch covers the piece, so a baby is thrown before crawling into it.
+    assert.equal(sprung(...at), trap)
+    assert.ok(Math.min(at[0] - x0, x1 - at[0], at[1] - z0, z1 - at[1]) >= 0.45, id)
+    // The baby can get onto its patch of floor, and only there sets it off.
+    const spots = []
+    for (let x = x0 + 0.03; x < x1; x += 0.05)
+      for (let z = z0 + 0.03; z < z1; z += 0.05)
+        if (!blocked(colliders, BABY, x, z)) spots.push([x, z])
+    assert.ok(spots.length > 20, 'the baby cannot reach the ' + id)
+    for (const spot of spots) assert.equal(sprung(...spot), trap)
+    assert.equal(sprung(x0 - 0.01, (z0 + z1) / 2), undefined)
+    assert.equal(sprung((x0 + x1) / 2, z1 + 0.01), undefined)
+    // It lands on open floor inside the store, where a grown-up can stand,
+    // well away, and not on a piece that would throw it again.
+    const to = landing(trap, fits)
+    assert.deepEqual(to, trap.lands[0], 'the first landing of the ' + id + ' is taken')
+    for (const [x, z] of trap.lands) {
+      assert.ok(fits(x, z) && !blocked(colliders, BABY, x, z), `the ${id} lands in something at ${x}, ${z}`)
+      assert.ok(x > 0.5 && x < STORE.w - 0.5 && z > 0.5 && z < STORE.d - 0.5)
+      assert.equal(sprung(x, z), undefined)
+      assert.ok(Math.hypot(x - at[0], z - at[1]) > 1.8)
+      // Parent can walk up and find the baby there: from some side, a step
+      // away, nothing stands between them.
+      const sides = [0, 1, 2, 3, 4, 5, 6, 7].map(i => [x + 0.7 * Math.cos(i * Math.PI / 4), z + 0.7 * Math.sin(i * Math.PI / 4)])
+      assert.ok(sides.some(side => fits(...side) && reunited(colliders, side, [x, z])), `nobody can reach the ${id} landing`)
+    }
+    // With the best places taken it uses the next, and with none it stays shut.
+    assert.deepEqual(landing(trap, (x, z) => fits(x, z) && x !== to[0]), trap.lands[1])
+    assert.equal(landing(trap, () => false), undefined)
+    // The ride starts where the baby was, never dips under the floor, never
+    // jumps, goes up, and ends on the landing.
+    for (const from of [spots[0], spots.at(-1)]) {
+      let before = ride(trap, from, to, 0), top = 0
+      assert.deepEqual([before.x, before.y, before.z], [from[0], 0, from[1]])
+      for (let t = 0.01; t <= busy; t += 0.01) {
+        const now = ride(trap, from, to, t)
+        assert.ok(now.y >= 0 && now.y <= trap.peak + 0.5, id + ' at ' + t)
+        assert.ok(Math.hypot(now.x - before.x, now.y - before.y, now.z - before.z) < 0.09, `${id} jumps at ${t}`)
+        assert.equal(now.part, t < windup ? 'windup' : t < windup + flight ? 'flight' : 'giggle')
+        top = Math.max(top, now.y)
+        before = now
+      }
+      assert.ok(top > 1, id + ' only rises ' + top)
+      assert.ok(Math.abs(before.x - to[0]) < 1e-9 && Math.abs(before.z - to[1]) < 1e-9 && before.y < 0.01)
+    }
+  }
+  // No round starts anyone on a piece.
+  for (let round = 0; round < STARTS.length; round++)
+    assert.equal(sprung(...starts('123456', round)[1].slice(0, 2)), undefined)
+  // The pouf drops the baby into the tower of blocks. The recliner's landing is clear.
+  assert.deepEqual(bumped(...traps.find(t => t.id === 'pouf').lands[0], []), ['blocks'])
+  assert.deepEqual(bumped(...traps.find(t => t.id === 'recliner').lands[0], []), [])
+})
+
+test(
+  'the recliner and the pouf toss the baby and all three screens agree',
+  { timeout: 180000 },
+  async t => {
+    const { mf, url, tv, parent, baby, errors, pose, hold, still, found, watch, heard } = await party(t)
+    await tv.goto(url)
+    await tv.locator('#code').filter({ hasText: /^\d{6}$/ }).waitFor()
+    const code = await tv.locator('#code').innerText()
+    await parent.goto(url + '/?join=' + code)
+    await parent.getByText('You’re Parent').waitFor()
+    await baby.goto(url + '/?join=' + code)
+    await baby.getByText('You’re Baby').waitFor()
+    await tv.locator('.where').first().filter({ hasText: /\w/ }).waitFor({ timeout: 60000 })
+    const view = tv.locator('#view')
+    for (const page of [tv, parent, baby]) await watch(page)
+    const db = await mf.getD1Database('DB')
+    // Stand both somewhere, with the last ride as given: null for none.
+    const set = async (a, b, flew = null) => {
+      const text = ([x, z, degrees]) => JSON.stringify([x, z, degrees * Math.PI / 180, 0, 0, Date.now()])
+      await db.prepare('UPDATE games SET ap=?, bp=?, flew=? WHERE code=?').bind(text(a), text(b), flew && JSON.stringify(flew), code).run()
+      await tv.waitForFunction(
+        ([a, b]) => document.querySelector('#tv').dataset.a?.startsWith(a) && document.querySelector('#tv').dataset.b?.startsWith(b),
+        [a.slice(0, 2).join() + ',', b.slice(0, 2).join() + ',']
+      )
+    }
+    const data = name => tv.locator('#tv').getAttribute('data-' + name)
+    const shot = name => process.env.PREVIEW && tv.screenshot({ path: `${base}/tv-${name}.png` })
+    const recliner = traps.find(t => t.id === 'recliner')
+
+    if (process.env.PREVIEW) {
+      // Only to look at: each knocks one thing over, named in their own half.
+      await set([7.9, 7.0, 0], [24.6, 6.2, 0])
+      const both = [await hold(parent, 0, 1), await hold(baby, 0, 1)]
+      await tv.locator('.fall[data-who="a"]').waitFor()
+      await tv.locator('.fall[data-who="b"]').waitFor()
+      await tv.waitForTimeout(400)
+      await shot('falls')
+      for (const up of both) await up()
+      await db.prepare('UPDATE games SET broke=NULL WHERE code=?').bind(code).run()
+      await tv.waitForTimeout(3600)
+    }
+    // Parent walks right up to the recliner and it stays shut.
+    await set([6.6, 3.9, 90], [1.2, 15.1, 90])
+    await tv.waitForTimeout(process.env.PREVIEW ? 1200 : 0)
+    await shot('recliner-shut')
+    await set([7.6, 3.6, 90], [1.2, 15.1, 90])
+    let off = await hold(parent, 0, 1)
+    await tv.waitForTimeout(1200)
+    await off()
+    let a = await still('a')
+    assert.ok(a[0] > 8.6, 'parent ' + a)
+    assert.equal(await data('fly'), '')
+    assert.equal(await data('sprung'), '')
+
+    // Baby crawls up to it. It winds up, throws, and Baby lands by the rug.
+    // The TV keeps a diary of the ride as it draws it: each part with the
+    // baby's pose, how high the baby got, where the Worker said the baby
+    // was, and whether anyone was called found in mid-air.
+    await set([8.6, 9.2, 180], [7.6, 3.6, 90])
+    await tv.evaluate(() => {
+      const diary = (window.diary = { parts: [], top: 0, places: [], foundAloft: false, low: 9, began: 0, moved: 0 })
+      const look = () => {
+        const { ride, baby, lift } = document.querySelector('#view').dataset
+        // When the ride was first drawn, and when the baby next left the landing.
+        if (ride && !diary.began) diary.began = performance.now()
+        if (diary.places.length && !diary.moved && document.querySelector('#tv').dataset.b.split(',').slice(0, 2).join() !== diary.places[0])
+          diary.moved = performance.now()
+        if (ride) {
+          const part = ride + ' ' + baby
+          if (!diary.parts.includes(part)) diary.parts.push(part)
+          diary.top = Math.max(diary.top, Number(lift))
+          if (ride === 'giggle') diary.low = Math.min(diary.low, Number(lift))
+          const place = document.querySelector('#tv').dataset.b.split(',').slice(0, 2).join()
+          if (!diary.places.includes(place)) diary.places.push(place)
+          if (ride !== 'giggle' && !document.querySelector('#win').hidden) diary.foundAloft = true
+        }
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    off = await hold(baby, 0, 1)
+    await tv.locator('#tv[data-fly="recliner"]').waitFor({ state: 'attached' })
+    // Every screen says so, and Boing! floats over the recliner in Baby's half.
+    const { at: spot } = await heard(tv, 'notices', 'b Boing!')
+    assert.ok(spot.x >= 720 && spot.x + spot.width <= 1440, 'Boing sits at ' + JSON.stringify(spot))
+    for (const page of [tv, parent, baby]) await heard(page, 'status', 'Wheee! The springy recliner tossed Baby')
+    // The stick stays held through the whole ride. When the giggles are over
+    // it crawls again, and not before.
+    await tv.waitForFunction(x => Number(document.querySelector('#tv').dataset.b.split(',')[0]) > x + 0.3, recliner.lands[0][0])
+    await shot('recliner-after')
+    const diary = await tv.evaluate(() => window.diary)
+    // The TV first draws a ride a moment after the Worker starts it.
+    assert.ok(diary.moved - diary.began > busy * 1000 - 600, 'crawled after ' + (diary.moved - diary.began))
+    // Wound up startled, flew and landed giggling, in that order.
+    assert.deepEqual(diary.parts.filter(part => part !== 'windup sit' && part !== 'windup drive'), ['windup startle', 'flight giggle', 'giggle giggle'], diary.parts.join())
+    assert.ok(diary.top > 1.2 && diary.top <= recliner.peak + recliner.seat[1], 'rose ' + diary.top)
+    assert.ok(diary.low < 0.05, 'never came down: ' + diary.low)
+    // From the first moment the Worker had the baby on the landing, the
+    // same for every screen, and the held stick moved nothing.
+    assert.deepEqual(diary.places, [recliner.lands[0].join()])
+    assert.equal(diary.foundAloft, false)
+    await off()
+    await view.and(tv.locator('[data-ride=""]')).waitFor()
+    assert.equal(await data('fly'), '')
+    // The recliner stays sprung, as evidence, and the message has gone.
+    assert.equal(await data('sprung'), 'recliner')
+    assert.equal(await tv.locator('#status').innerText(), '')
+    await set([6.6, 3.9, 90], [1.2, 15.1, 90], [0, 'recliner', 8.5, 3.6, Date.now() - 20000, ['recliner']])
+    await tv.waitForTimeout(600)
+    await shot('recliner-sprung')
+
+    // It needs a rest before it throws again.
+    await set([8.6, 9.2, 180], [7.6, 3.6, 90], [0, 'recliner', 8.5, 3.6, Date.now() - 4600, ['recliner']])
+    off = await hold(baby, 0, 1)
+    await tv.waitForTimeout(900)
+    await off()
+    let b = await still('b')
+    assert.equal(await data('fly'), '')
+    assert.ok(b[0] > 8.6, 'baby ' + b)
+    // Rested, it throws the baby who is still leaning on it.
+    await set([8.6, 9.2, 180], [8.2, 3.6, 90], [0, 'recliner', 8.5, 3.6, Date.now() - rearm * 1000, ['recliner']])
+    off = await hold(baby, 0, 1)
+    await tv.locator('#tv[data-fly="recliner"]').waitFor({ state: 'attached' })
+    await off()
+
+    // Through Baby's own eyes the ride goes up too.
+    await tv.keyboard.press('v')
+    await tv.locator('#view[data-view="first"]').waitFor()
+    await tv.waitForFunction(() => Number(document.querySelector('#view').dataset.cams.split(' ')[1].split(',')[1]) > 1.3)
+    await tv.keyboard.press('v')
+    await view.and(tv.locator('[data-ride=""]')).waitFor()
+    // Left standing, both look about for each other. A ride stops Baby's
+    // looking about, so Baby flies facing the way of the throw, while Parent,
+    // who is not on it, goes on looking.
+    const about = () =>
+      tv.waitForFunction(() =>
+        document.querySelector('#view').dataset.faces?.split(' ').every(turned => Math.abs(turned) > 1.5)
+      )
+    const rested = [0, 'recliner', 8.5, 3.6, Date.now() - 20000, ['recliner']]
+    await set([7.0, 7.9, 0], [...recliner.lands[0], 90], rested)
+    await about()
+    await tv.evaluate(() => {
+      const seen = (window.seen = { parts: [], baby: 0, parent: 0 })
+      const look = () => {
+        const { ride, faces } = document.querySelector('#view').dataset
+        const [parent, baby] = faces.split(' ').map(turned => Math.abs(turned))
+        if (ride) {
+          if (!seen.parts.includes(ride)) seen.parts.push(ride)
+          seen.parent = Math.max(seen.parent, parent)
+          if (ride !== 'windup') seen.baby = Math.max(seen.baby, baby)
+        }
+        requestAnimationFrame(look)
+      }
+      look()
+    })
+    await set([7.0, 7.9, 0], [...recliner.lands[0], 90], [0, 'recliner', 8.5, 3.6, Date.now(), ['recliner']])
+    await tv.locator('#view[data-ride="giggle"]').waitFor({ state: 'attached' })
+    await view.and(tv.locator('[data-ride=""]')).waitFor()
+    const seen = await tv.evaluate(() => window.seen)
+    assert.deepEqual(seen.parts, ['windup', 'flight', 'giggle'])
+    assert.ok(seen.baby < 0.5, 'Baby looked about in the air: ' + seen.baby)
+    assert.ok(seen.parent > 1.5, 'Parent stopped looking about: ' + seen.parent)
+    // Down again and left alone, Baby looks about once more. Then the lamp
+    // beside Parent falls and is put down to Parent: the view glances at it
+    // and the body faces its heading while it does, then both come back.
+    await about()
+    await db.prepare('UPDATE games SET broke=? WHERE code=?').bind('["0:lamp:a"]', code).run()
+    await tv.waitForFunction(() => {
+      const { peek, faces } = document.querySelector('#view').dataset
+      return Math.abs(peek.split(' ')[0]) > 0.2 && Math.abs(faces.split(' ')[0]) < 0.3
+    })
+    await tv.waitForFunction(() => document.querySelector('#view').dataset.peek === '0.00 0.00')
+    await about()
+    await db.prepare('UPDATE games SET broke=NULL WHERE code=?').bind(code).run()
+    await tv.locator('.fall').waitFor({ state: 'detached' })
+    if (process.env.PREVIEW) {
+      // One more ride, only to look at: a picture every half second or so.
+      await set([6.6, 3.9, 90], [8.2, 3.6, 90], [0, 'recliner', 8.5, 3.6, Date.now() - 20000, ['recliner']])
+      off = await hold(baby, 0, 1)
+      await tv.locator('#tv[data-fly="recliner"]').waitFor({ state: 'attached' })
+      for (let i = 1; i <= 6; i++) await shot('ride-' + i)
+      await off()
+      await view.and(tv.locator('[data-ride=""]')).waitFor()
+    }
+
+    // The pouf drops Baby into the tower of blocks, which falls: one more
+    // thing on the trail.
+    const pouf = traps.find(t => t.id === 'pouf')
+    await set([27.3, 4.75, 0], [22.4, 13.2, 90], [0, 'recliner', 8.5, 3.6, Date.now() - 20000, ['recliner']])
+    await shot('pouf-shut')
+    off = await hold(baby, 0, 1)
+    await tv.locator('#tv[data-fly="pouf"]').waitFor({ state: 'attached' })
+    assert.equal(await data('broke'), '')
+    await view.and(tv.locator('[data-ride="flight"]')).waitFor()
+    assert.equal(await data('broke'), '')
+    await shot('pouf-flight')
+    await tv.locator('#tv[data-broke="blocks"]').waitFor({ state: 'attached' })
+    assert.equal(await view.getAttribute('data-ride'), 'giggle')
+    await off()
+    // Toys are for knocking down: named in Baby's half and on Baby's phone,
+    // and nothing on the bill.
+    await heard(tv, 'notices', 'b Tower of blocks · no charge')
+    await heard(baby, 'status', 'Baby · Tower of blocks · no charge')
+    assert.ok(!(await parent.evaluate(() => window.said.status)).some(line => line.includes('blocks')))
+    for (const page of [tv, parent, baby]) assert.equal(await page.locator('#damage').isVisible(), false)
+    assert.deepEqual((await pose('b')).slice(0, 2), pouf.lands[0])
+    assert.equal(await data('sprung'), 'recliner pouf')
+    await view.and(tv.locator('[data-ride=""]')).waitFor()
+    await shot('pouf-sprung')
+
+    // Parent waits where the recliner throws to. Baby is found on landing,
+    // not before, and the hug takes over from the giggle.
+    await set([5.3, 5.0, -90], [8.2, 3.6, 90], [0, 'pouf', 22.4, 13.2, Date.now() - 20000, ['recliner', 'pouf']])
+    off = await hold(baby, 0, 1)
+    await view.and(tv.locator('[data-ride="flight"]')).waitFor()
+    assert.equal(await tv.getByText('Found each other!').isVisible(), false)
+    await found('visible')
+    await off()
+    await tv.locator('#view[data-shot="reunion"][data-ride=""]').waitFor()
+    assert.equal(await data('fly'), '')
+    // Play again shuts every piece and clears the trail.
+    await tv.waitForTimeout(1200)
+    await tv.getByRole('button', { name: 'Play again' }).click()
+    await tv.locator('#tv[data-round="1"]').waitFor({ state: 'attached' })
+    await found('hidden')
+    assert.equal(await data('sprung'), '')
+    assert.equal(await data('broke'), '')
+    assert.deepEqual(errors, [])
+  }
+)
 
 test(
   'TV and two phones walk the showroom to a reunion and play again',
   { timeout: 240000 },
   async t => {
-    const { url, tv, parent, baby, errors, pose, stand, hold, thumbs, still, found } =
+    const { mf, url, tv, parent, baby, errors, pose, stand, hold, thumbs, still, found, watch, heard } =
       await party(t)
     const outside = []
     for (const page of [tv, parent, baby])
@@ -399,7 +746,7 @@ test(
       await link.waitFor()
       assert.equal(await link.getAttribute('href'), '/changelog#' + version)
     }
-    assert.equal(label, '0.9.0 · Heart Eyes')
+    assert.equal(label, '0.10.0 · Boing')
     await baby.getByRole('link', { name: label }).tap()
     await baby.waitForURL(url + '/changelog#' + version)
     const entries = await baby.locator('article h2').allInnerTexts()
@@ -763,6 +1110,15 @@ test(
     // Every screen shows the same bill.
     const shows = text =>
       Promise.all([tv, parent, baby].map(page => page.locator('#damage').filter({ hasText: text }).waitFor()))
+    // Parent may have clipped something on the walks above, which is allowed
+    // now. Stand it back up, so the bill starts from nothing here.
+    await (await mf.getD1Database('DB')).prepare('UPDATE games SET broke=NULL WHERE code=?').bind(code).run()
+    await tv.locator('#tv[data-broke=""]').waitFor({ state: 'attached' })
+    await tv.waitForTimeout(3600)
+    for (const page of [tv, parent, baby])
+      await page.evaluate(() => {
+        for (const key of ['sound', 'sounds', 'heard']) delete document.documentElement.dataset[key]
+      })
     assert.equal(await tv.locator('#damage').isVisible(), false)
     if (process.env.PREVIEW) {
       await stand(code, [22.6, 8.3, 125], [7.9, 6.6, 0])
@@ -770,6 +1126,16 @@ test(
       await tv.screenshot({ path: base + '/tv-standing.png' })
     }
     await stand(code, [27.3, 4.75, 0], [24.6, 6.2, 0])
+    for (const page of [tv, parent, baby]) await watch(page)
+    // The TV notes how far each view turns aside, as it draws.
+    await tv.evaluate(() => {
+      window.aside = [0, 0]
+      const look = () => {
+        document.querySelector('#view').dataset.peek.split(' ').forEach((turn, i) => (window.aside[i] = Math.max(window.aside[i], Math.abs(turn))))
+        requestAnimationFrame(look)
+      }
+      look()
+    })
     off = await hold(baby, 0, 1)
     await tv.locator('#tv[data-broke="plates"]').waitFor({ state: 'attached' })
     await off()
@@ -789,7 +1155,28 @@ test(
       }
     }
     if (process.env.PREVIEW) await baby.screenshot({ path: base + '/phone-bill.png' })
-    await tv.locator('#fell').filter({ hasText: 'Stack of dinner plates +$96' }).waitFor()
+    await heard(tv, 'fell', 'Baby · Stack of dinner plates +$96')
+    // The fall is named in Baby's half of the TV, where it happened, clear of
+    // the bill at the top, and on Baby's own phone. Parent's phone, who did
+    // nothing, only has the bill.
+    let { at: place, bill: pill } = await heard(tv, 'notices', 'b Stack of dinner plates +$96')
+    if (process.env.PREVIEW) await tv.screenshot({ path: base + '/tv-fall-baby.png' })
+    assert.ok(place.y >= pill.y + pill.height, 'the words sit on the bill')
+    assert.ok(place.x >= 720 && place.x + place.width <= 1440 && place.y > 0 && place.y + place.height < 900, 'the words sit at ' + JSON.stringify(place))
+    await heard(baby, 'status', 'Baby · Stack of dinner plates +$96')
+    assert.deepEqual(await parent.evaluate(() => window.said.status), [])
+    // The plates are off to Baby's side: the view glances at them and comes back.
+    // Parent's view, who did nothing, never turns.
+    await tv.waitForFunction(() => window.aside[1] > 0.2)
+    await tv.waitForFunction(() => document.querySelector('#view').dataset.peek === '0.00 0.00')
+    assert.equal(await tv.evaluate(() => window.aside[0]), 0)
+    await tv.locator('.fall').waitFor({ state: 'detached' })
+    // Each screen that says it also asks for the sound. Before a first tap or
+    // key a browser stays silent, and the page carries on.
+    const sound = page => page.evaluate(() => ({ ...document.documentElement.dataset }))
+    assert.equal((await sound(tv)).sound, 'oops')
+    assert.equal((await sound(baby)).sound, 'oops')
+    assert.equal((await sound(parent)).sound, undefined)
     if (process.env.PREVIEW) {
       await stand(code, [22.6, 8.3, 125], [24.6, 6.4, 0])
       await tv.waitForTimeout(1500)
@@ -801,17 +1188,27 @@ test(
     await off()
     await still('b')
     assert.equal(await tv.locator('#bill').innerText(), '$96')
-    // Parent walking into the floor lamp leaves it standing. Baby topples it,
-    // and the bill adds up.
+    // Parent brushes past the floor lamp and over it goes. The fall is
+    // Parent's: named in Parent's half and on Parent's phone, on one shared bill.
     await stand(code, [7.9, 7.0, 0], [25, 3, 0])
     off = await hold(parent, 0, 1)
-    await tv.waitForFunction(() => Number(document.querySelector('#tv').dataset.a.split(',')[1]) > 8.2)
-    await off()
-    assert.equal(await tv.locator('#tv').getAttribute('data-broke'), 'plates')
-    await stand(code, [27.3, 4.75, 0], [7.9, 7.0, 0])
-    off = await hold(baby, 0, 1)
     await tv.locator('#tv[data-broke="plates lamp"]').waitFor({ state: 'attached' })
     await off()
+    assert.equal(await tv.locator('#tv').getAttribute('data-by'), 'b a')
+    await heard(tv, 'fell', 'Parent · Floor lamp +$129')
+    ;({ at: place } = await heard(tv, 'notices', 'a Floor lamp +$129'))
+    if (process.env.PREVIEW) await tv.screenshot({ path: base + '/tv-fall-parent.png' })
+    assert.ok(place.x >= 0 && place.x + place.width <= 720, 'the words sit at ' + JSON.stringify(place))
+    await heard(parent, 'status', 'Parent · Floor lamp +$129')
+    assert.ok(!(await baby.evaluate(() => window.said.status)).some(line => line.includes('lamp')))
+    assert.equal((await sound(parent)).sound, 'oops')
+    assert.equal((await sound(baby)).sounds, '1')
+    // Baby crawling over the same spot afterwards is charged nothing more.
+    await stand(code, [27.3, 4.75, 0], [7.9, 7.0, 0])
+    off = await hold(baby, 0, 1)
+    await tv.waitForFunction(() => Number(document.querySelector('#tv').dataset.b.split(',')[1]) > 8.0)
+    await off()
+    assert.equal(await tv.locator('#tv').getAttribute('data-broke'), 'plates lamp')
     await shows('$225')
     // A reloaded TV still knows the bill.
     await tv.getByRole('button', { name: 'Reload' }).click()
