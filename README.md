@@ -24,7 +24,7 @@ on any screen for new starting places. Both phones stay paired and keep their
 roles. **Fullscreen** fills the TV. **Classic store** on the TV opens the tile
 store from 0.2.0 at /classic.
 
-Every screen shows the version, such as 0.9.0 · Heart Eyes, linked to the
+Every screen shows the version, such as 0.10.0 · Boing, linked to the
 [changelog](src/changelog.html) the Site serves at /changelog.
 [version.js](src/version.js) names the release.
 
@@ -96,11 +96,28 @@ license. [kit.js](src/showroom/kit.js) is the only file that reaches into it.
 [parent.js](src/showroom/parent.js) and [baby.js](src/showroom/baby.js), built
 in code with no model files. They animate; the scene places them.
 [breakables.js](src/showroom/breakables.js) lists what the baby can knock over,
-with prices. They have no collision boxes: nobody is stopped by one, standing
-or fallen. The Worker records a fall as the baby's phone reports each stretch
-of crawling, and sends every screen the list and the bill.
+with prices; the toy tower of blocks is free. They have no collision boxes: nobody is stopped by one, standing
+or fallen. The Worker records a fall as a player's own phone reports each
+stretch of moving, and sends every screen the list and the bill.
 [props.js](src/showroom/props.js) draws the tumbles.
 [party.js](src/showroom/party.js) draws the hug's hearts and confetti.
+[traps.js](src/showroom/traps.js) lists the springy furniture: a recliner in
+the living rooms and a pouf in the kids' rooms. When the baby's phone reports
+a crawl onto one, the Worker picks the first listed landing where a grown-up
+could stand, puts the baby there at once, and records when the ride began. For
+4.4 seconds the baby's phone moves nothing, and for the first 2 nobody can be
+found. Every screen hears the ride; [springs.js](src/showroom/springs.js)
+draws the piece and the arc. A piece fires again after 6 seconds, and stays
+drawn sprung until Play again. Like the breakables, the pieces have no
+collision boxes.
+
+Parent knocks breakables over too, from 0.15 m outside a thing's patch, or 0.4 m
+for the plates, whose chairs keep a grown-up off. The Worker records who caused
+each fall. The TV floats the name and price in that player's half where it
+fell and turns their view toward it for a moment; their phone says it as well.
+[sound.js](src/sound.js) makes one short sound for a fall with Web Audio and no
+files. A page that has not been tapped yet stays silent. Other sound waits for
+its own design.
 [sitesync.json](sitesync.json) declares no collections because transient room
 state stays in D1.
 

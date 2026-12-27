@@ -67,6 +67,8 @@ export function createBaby(THREE) {
     walk: (speed, dt, low) =>
       rig.walk(low && Math.abs(speed) < 0.06 ? 0.06 : speed, dt),
     found() {},
+    // A clip to play once on the spot, such as giggle.
+    play: name => rig.play(name),
     get pose() {
       return rig.state
     }

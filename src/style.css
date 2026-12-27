@@ -541,6 +541,21 @@ body.tv #win h2 {
   display: none;
 }
 /* While they hug the banner carries the bill, so nothing covers a face. */
+/* What just fell, floating where it happened in that player's half. */
+.fall {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: clamp(0.9rem, 2.6vh, 2rem);
+  color: #f7f0e4;
+  background: #1a1512d9;
+  border: 0.3vh solid #e6b8a0;
+  border-radius: 1.2em;
+  padding: 0.2em 0.8em;
+}
 body.tv.found #damage {
   display: none;
 }

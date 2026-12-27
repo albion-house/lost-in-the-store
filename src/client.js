@@ -2,7 +2,9 @@ import qr from 'qrcode-generator'
 import { person } from './art.js'
 import { version } from './version.js'
 import { aim } from './stick.js'
-import { breakables } from './showroom/breakables.js'
+import { breakables, tag } from './showroom/breakables.js'
+import { traps, windup, flight } from './showroom/traps.js'
+import { play } from './sound.js'
 
 const $ = s => document.querySelector(s)
 const params = new URLSearchParams(location.search)
@@ -108,25 +110,40 @@ function sleep() {
 }
 document.addEventListener('visibilitychange', awake)
 addEventListener('pointerdown', awake)
-// What has fallen, as last heard, so each new fall is announced once.
-let fallen, hush
-function damage(broke, cost) {
+// What has fallen, as last heard, so each new fall is announced once: who
+// did it, what it was and what it costs. The TV says every one, and a phone
+// says its own player's, where the player is looking.
+let fallen, hush, said
+const names = { a: 'Parent', b: 'Baby' }
+function damage(broke, by, cost, role) {
   $('#damage').hidden = !cost
   $('#bill').textContent = '$' + cost
   $('#tab').textContent = cost ? 'Damage: $' + cost : ''
   const fresh = fallen ? broke.filter(id => !fallen.includes(id)) : []
   fallen = broke
-  if (!fresh.length) return
-  const { name, price } = breakables.find(b => b.id === fresh.at(-1))
-  $('#fell').textContent = `${name} +$${price}`
+  const mine = fresh.filter(id => tv || by[broke.indexOf(id)] === role)
+  if (!mine.length) return
+  const id = mine.at(-1)
+  said = `${names[by[broke.indexOf(id)]]} · ${tag(breakables.find(b => b.id === id))}`
+  $('#fell').textContent = said
+  play('oops')
   clearTimeout(hush)
-  hush = setTimeout(() => ($('#fell').textContent = ''), 3500)
+  hush = setTimeout(() => {
+    $('#fell').textContent = ''
+    said = ''
+  }, 3500)
 }
-function render({ p, online, role, round, won: found, broke = [], cost = 0 }) {
+function render({ p, online, role, round, won: found, broke = [], by = [], cost = 0, fly = null, sprung = [] }) {
   takes = p[0].length < 7 ? 2 : p[0].length < 9 ? 3 : 4
-  damage(broke, cost)
+  damage(broke, by, cost, role)
+  // Every screen says so while the baby is in the air and just after. A
+  // phone also says what its own player just knocked over.
+  if (fly && fly[3] < windup + flight + 1.6)
+    status.textContent = 'Wheee! The ' + traps.find(t => t.id === fly[0]).name + ' tossed Baby'
+  else if (said && !tv) status.textContent = said
+
   if (tv) {
-    scene?.hear(p, found, broke)
+    scene?.hear(p, found, broke, fly, sprung, by)
     // One shared picture while they hug, and two again for the next round.
     document.body.classList.toggle('found', found)
     // The Worker's last answer, for anyone reading the page.
@@ -134,6 +151,9 @@ function render({ p, online, role, round, won: found, broke = [], cost = 0 }) {
       a: p[0].slice(0, 3).join(),
       b: p[1].slice(0, 3).join(),
       broke: broke.join(' '),
+      by: by.join(' '),
+      fly: fly ? fly[0] : '',
+      sprung: sprung.join(' '),
       round
     })
     const ready = online.every(Boolean)
