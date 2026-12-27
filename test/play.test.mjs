@@ -409,12 +409,21 @@ test(
     }
     stranger.close()
 
-    // Play again from a phone: new starts, the same phones and roles.
-    await tv.waitForTimeout(1100)
+    // Baby is level on the floor until Parent lifts it, then leans in the arms.
+    const tilt = async () => Number(await tv.locator('#view').getAttribute('data-tilt'))
+    await tv.waitForFunction(() => Number(document.querySelector('#view').dataset.tilt) > 0.5)
+
+    // Play again after the whole hug, from a phone: new starts, the same
+    // phones and roles.
+    await tv.waitForTimeout(5500)
     await baby.getByRole('button', { name: 'Play again' }).tap()
     await tv.locator('#tv[data-round="1"]').waitFor({ state: 'attached' })
     await found('hidden')
     await tv.locator('#view[data-shot="split"]').waitFor()
+    // Set down for the new round, Baby is level again and stays level.
+    await tv.locator('#view[data-tilt="0.00"]').waitFor()
+    await tv.waitForTimeout(800)
+    assert.equal(await tilt(), 0)
     assert.equal(await tv.locator('section').first().isVisible(), true)
     const second = starts(code, 1)
     assert.deepEqual(await pose('a'), second[0])
@@ -424,14 +433,24 @@ test(
     await baby.getByText('You’re Baby').waitFor()
     assert.deepEqual([await token(parent), await token(baby)], tokens)
     // The new round plays, and the TV that opened the room can start a third.
+    if (process.env.PREVIEW) {
+      await stand(code, [8.6, 9.2, 180], [8.6, 6.0, 0])
+      await tv.waitForTimeout(1200)
+      await tv.screenshot({ path: base + '/tv-after-hug.png' })
+    }
     await stand(code, [8.6, 8.0, 180], [8.6, 6.6, 0])
     off = await hold(baby, 0, 1)
     await found('visible')
     await off()
-    await tv.waitForTimeout(1100)
+    // Play again early, in the middle of the twirl: level again all the same.
+    await tv.waitForFunction(() => Number(document.querySelector('#view').dataset.tilt) > 0.5)
+    await tv.waitForTimeout(1000)
     await tv.getByRole('button', { name: 'Play again' }).click()
     await tv.locator('#tv[data-round="2"]').waitFor({ state: 'attached' })
     await found('hidden')
+    await tv.locator('#view[data-tilt="0.00"]').waitFor()
+    await tv.waitForTimeout(800)
+    assert.equal(await tilt(), 0)
 
     assert.deepEqual(outside, [], 'requests left the Site')
     assert.deepEqual(errors, [])

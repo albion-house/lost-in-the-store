@@ -325,7 +325,8 @@ export async function open({ canvas, pack, where, marks, progress }) {
       const ahead = (nx - p.x) * Math.sin(p.a) + (nz - p.z) * Math.cos(p.a) >= 0
       p.bob += moved
       p.x = nx; p.z = nz; p.a = a + p.off[2]
-      const place = () => { p.body.group.position.set(p.x, 0, p.z); p.body.group.rotation.y = p.a }
+      // All three turns, so a baby set down from Parent's arms sits level again.
+      const place = () => { p.body.group.position.set(p.x, 0, p.z); p.body.group.rotation.set(0, p.a, 0) }
       const other = people[p.who === 'a' ? 1 : 0]
       p.body.toward.set(other.x, other.top * 0.7, other.z)
       // Found: Parent turns to the baby, and Baby goes where Parent's arms are.
@@ -349,6 +350,9 @@ export async function open({ canvas, pack, where, marks, progress }) {
     since = won ? since + dt : 0
     canvas.dataset.shot = won ? 'reunion' : 'split'
     canvas.dataset.baby = people[1].body.pose
+    // How far the drawn baby leans off level, in radians, for anyone reading the page.
+    const lean = new THREE.Vector3(0, 1, 0).applyQuaternion(people[1].body.group.quaternion)
+    canvas.dataset.tilt = Math.acos(Math.min(1, lean.y)).toFixed(2)
     if (won) {
       const parent = people[0]
       if (since === dt) shot.userData.from = film(parent)

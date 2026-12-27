@@ -12,15 +12,9 @@ export function createParent(THREE) {
   const { group } = rig
   // The rig brings a small stand-in baby for its hug. It stays out of sight
   // and lends its place in Parent's arms to the real one.
-  const standIn = group.children.find(child => child.isGroup && !child.visible)
+  const standIn = group.getObjectByName('stand-in baby')
+  if (!standIn) throw new Error('The parent rig has no stand-in baby to carry')
   rig.hideFloorBaby = true
-  // A plum cardigan in place of the rig's mustard one.
-  group.traverse(o => {
-    if (o.material?.color?.getHex() === 0xd98a08) {
-      o.material.color.set('#7d4f63')
-      o.material.sheenColor.set('#d9b3c2')
-    }
-  })
   const carry = new THREE.Object3D()
   group.add(carry)
   // The hug: kneel, scoop the baby up, stand, twirl, then sway and hold.
