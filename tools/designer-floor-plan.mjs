@@ -16,7 +16,14 @@ export function reportFingerprint(colliders) {
     digest.update(readFileSync(new URL(path, import.meta.url)));
   return digest.digest('hex').slice(0,12);
 }
-export function renderFloorPlan({colliders, report, fingerprint=reportFingerprint(colliders), store=STORE, starts:spawnPairs=STARTS, shortcuts:shortcutDefs=SHORTCUTS, route:normalRoute=ROUTE, label=''}) {
+// Distinguish diagnostic/schema changes from the game-source fingerprint.
+export function diagnosticFingerprint() {
+  const digest = createHash('sha256')
+  for (const path of ['./designer-audit.mjs','./designer-floor-plan.mjs'])
+    digest.update(readFileSync(new URL(path, import.meta.url)))
+  return digest.digest('hex').slice(0,12)
+}
+export function renderFloorPlan({colliders, report, fingerprint=reportFingerprint(colliders), auditFingerprint=diagnosticFingerprint(), store=STORE, starts:spawnPairs=STARTS, shortcuts:shortcutDefs=SHORTCUTS, route:normalRoute=ROUTE, label=''}) {
   const {w,d,step,stats,state,practical,practicalStats,roomStats,roomBounds,edgeCount}=report;
   const fmt=n=>n.toLocaleString('en-US');
   const area=n=>(n*step*step).toFixed(2);
@@ -65,14 +72,23 @@ export function renderFloorPlan({colliders, report, fingerprint=reportFingerprin
   // Embedded class data is only static geometry; avoid external files or requests.
   const encoded=Buffer.from(state).toString('base64');
   const patchEncoded=Buffer.from(practical).toString('base64');
-  const client='const data=Uint8Array.from(atob('+JSON.stringify(encoded)+'),c=>c.charCodeAt(0));const names='+JSON.stringify(names)+';const patch=Uint8Array.from(atob('+JSON.stringify(patchEncoded)+'),c=>c.charCodeAt(0));const patchNames='+JSON.stringify(PATCH_NAMES)+';const w='+w+',d='+d+',step='+step+';const map=document.getElementById("map");const out=document.getElementById("coordinate");function apply(input){document.getElementById(input.dataset.layer).style.display=input.checked?"":"none"}document.querySelectorAll("[data-layer]").forEach(input=>{input.addEventListener("change",()=>apply(input));apply(input)});document.getElementById("reset").addEventListener("click",()=>document.querySelectorAll("[data-layer]").forEach(input=>{input.checked=input.dataset.layer!=="practical";apply(input)}));map.addEventListener("pointermove",e=>{const p=map.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const q=p.matrixTransform(map.getScreenCTM().inverse());const x=Math.max(0,Math.min(w-1,Math.round(q.x/step))),z=Math.max(0,Math.min(d-1,Math.round(q.y/step)));out.textContent="X "+(x*step).toFixed(2)+" m · Z "+(z*step).toFixed(2)+" m · "+names[data[z*w+x]]+(patch[z*w+x]?" · "+patchNames[patch[z*w+x]]:"")});map.addEventListener("pointerleave",()=>out.textContent="Hover or tap the map for position classification.");';
-  const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Static showroom designer diagnostics</title><style>'+styles+'</style></head><body><main><header><span class="badge">OFFLINE · DEVELOPER ONLY</span><h1>Showroom reachability</h1><p>'+store.w+' × '+store.d+' m · '+(step*100)+' cm sample grid · source fingerprint '+esc(fingerprint)+(label?' · '+esc(label):'')+' · no live player information</p></header>'+metrics+'<div class="layout"><section aria-label="Floor plan"><div class="mapwrap">'+map+'<div class="coordinate" id="coordinate" aria-live="off">Hover or tap the map for position classification.</div></div><p class="foot">North is up. Purple numbers are intended baby shortcuts, not actual player trails. P/B labels mark fixed design start pairs.</p></section><aside class="panel"><h2>Layers</h2>'+toggles+'<button id="reset">Reset default layers</button><p>Amber means no normal catch witness; orange means normal and extended witnesses coexist. Pink means no certified catch. Turn on the practical overlay: mint dots mark broad ordinary stance, white hatching marks cramped stance. '+(supportsPractical?'Broad criterion: at least '+practicalCatchArea+' m² clear parent floor within '+practicalReach+' m. Broad '+fmt(practicalStats[1])+'; cramped '+fmt(practicalStats[2])+'.':'This checkout does not export a practical stance rule.')+'</p></aside></div><div class="tables"><section class="panel scroll"><h2>Department audit</h2><table><thead><tr><th>Department</th><th>Both</th><th>Normal only</th><th>Extended required</th><th>Extended available</th><th>Uncatchable</th></tr></thead><tbody>'+rows+'</tbody></table><p>Counts are grid samples, not square metres. '+edgeCount+' continuous edge witnesses were certified by collision-checked walks between parent-reachable samples.</p></section><section class="panel"><h2>Shortcut index</h2><ol>'+list+'</ol></section></div><p class="foot">Static collision diagnostic using this checkout’s generated collider layout and reunion function. Parent and baby reachability are four-connected flood fills from all starting pairs. At each baby-only sample we test normal catch witnesses, continuous resolved edge witnesses, then actual extended catches. Practical stance eligibility is assessed separately using the current runtime’s sample threshold. Furniture outlines are collision boxes, not art meshes. Sampling is not a mathematical proof of continuous geometry. This file has no server, no telemetry, no live input, and no game integration. Normal catch threshold: '+reach+' m; maximum catch threshold: '+refugeReach+' m. The listed shortcuts come from design metadata; their traversal is checked separately by game tests.</p></main><script>'+client+'</script></body></html>';
+  const client='const data=Uint8Array.from(atob('+JSON.stringify(encoded)+'),c=>c.charCodeAt(0));const names='+JSON.stringify(names)+';const patch=Uint8Array.from(atob('+JSON.stringify(patchEncoded)+'),c=>c.charCodeAt(0));const patchNames='+JSON.stringify(PATCH_NAMES)+';const w='+w+',d='+d+',step='+step+';const map=document.getElementById("map");const out=document.getElementById("coordinate");function apply(input){document.getElementById(input.dataset.layer).style.display=input.checked?"":"none"}document.querySelectorAll("[data-layer]").forEach(input=>{input.addEventListener("change",()=>apply(input));apply(input)});document.getElementById("reset").addEventListener("click",()=>document.querySelectorAll("[data-layer]").forEach(input=>{input.checked=input.dataset.layer!=="practical";apply(input)}));function showCoordinate(e){const p=map.createSVGPoint();p.x=e.clientX;p.y=e.clientY;const q=p.matrixTransform(map.getScreenCTM().inverse());const x=Math.max(0,Math.min(w-1,Math.round(q.x/step))),z=Math.max(0,Math.min(d-1,Math.round(q.y/step)));out.textContent="X "+(x*step).toFixed(2)+" m · Z "+(z*step).toFixed(2)+" m · "+names[data[z*w+x]]+(patch[z*w+x]?" · "+patchNames[patch[z*w+x]]:"")}map.addEventListener("pointermove",showCoordinate);map.addEventListener("pointerdown",showCoordinate);map.addEventListener("pointerleave",e=>{if(e.pointerType!=="touch")out.textContent="Hover or tap the map for position classification."});';
+  const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Static showroom designer diagnostics</title><style>'+styles+'</style></head><body><main><header><span class="badge">OFFLINE · DEVELOPER ONLY</span><h1>Showroom reachability</h1><p>'+store.w+' × '+store.d+' m · '+(step*100)+' cm sample grid · source fingerprint '+esc(fingerprint)+' · audit '+esc(auditFingerprint)+(label?' · '+esc(label):'')+' · no live player information</p></header>'+metrics+'<div class="layout"><section aria-label="Floor plan"><div class="mapwrap">'+map+'<div class="coordinate" id="coordinate" aria-live="off">Hover or tap the map for position classification.</div></div><p class="foot">North is up. Purple numbers are intended baby shortcuts, not actual player trails. P/B labels mark fixed design start pairs.</p></section><aside class="panel"><h2>Layers</h2>'+toggles+'<button id="reset">Reset default layers</button><p>Amber means no normal catch witness; orange means normal and extended witnesses coexist. Pink means no certified catch. Turn on the practical overlay: mint dots mark broad ordinary stance, white hatching marks cramped stance. '+(supportsPractical?'Broad criterion: at least '+practicalCatchArea+' m² clear parent floor within '+practicalReach+' m. Broad '+fmt(practicalStats[1])+'; cramped '+fmt(practicalStats[2])+'.':'This checkout does not export a practical stance rule.')+'</p></aside></div><div class="tables"><section class="panel scroll"><h2>Department audit</h2><table><thead><tr><th>Department</th><th>Both</th><th>Normal only</th><th>Extended required</th><th>Extended available</th><th>Uncatchable</th></tr></thead><tbody>'+rows+'</tbody></table><p>Counts are grid samples, not square metres. '+edgeCount+' continuous edge witnesses were certified by collision-checked walks between parent-reachable samples.</p></section><section class="panel"><h2>Shortcut index</h2><ol>'+list+'</ol></section></div><p class="foot">Static collision diagnostic using this checkout’s generated collider layout and reunion function. Parent and baby reachability are four-connected flood fills from all starting pairs. At each baby-only sample we test normal catch witnesses, continuous resolved edge witnesses, then actual extended catches. Practical stance eligibility is assessed separately using the current runtime’s sample threshold. Furniture outlines are collision boxes, not art meshes. Sampling is not a mathematical proof of continuous geometry. This file has no server, no telemetry, no live input, and no game integration. Normal catch threshold: '+reach+' m; maximum catch threshold: '+refugeReach+' m. The listed shortcuts come from design metadata; their traversal is checked separately by game tests.</p></main><script>'+client+'</script></body></html>';
 
   return html;
 }
-export async function run(args=process.argv.slice(2)) {
+// Separate geometry loading from the CLI's argument/output handling so the
+// strict failure path can be exercised with a tiny synthetic level.
+async function loadDesignerSource() {
+  // Actual layout() packs model files as the Worker build does. Missing model
+  // files must fail loudly rather than produce an incomplete diagnostic.
+  const {layout}=await import('../src/showroom/layout.js');
+  const {colliders}=layout();
+  return {colliders, report:auditFloor({colliders})};
+}
+export async function run(args=process.argv.slice(2), loadSource=loadDesignerSource) {
   const usage='Usage: node tools/designer-floor-plan.mjs --out <directory> [--strict] [--label <snapshot>]';
-  if (args.includes('--help')) { console.log(usage); return; }
+  if (args.includes('--help')) { console.log(usage); return 0; }
   let out, strict=false, label='';
   for(let i=0;i<args.length;i++){
     if(args[i]==='--out' && !out && args[i+1] && !args[i+1].startsWith('--')) out=resolvePath(args[++i]);
@@ -81,23 +97,20 @@ export async function run(args=process.argv.slice(2)) {
     else throw Error(usage);
   }
   if(!out) throw Error(usage);
-  // Actual layout() packs model files as the Worker build does. The full
-  // repository's assets must be available; missing files should fail loudly.
-  const {layout}=await import('../src/showroom/layout.js');
-  const {colliders}=layout();
-  const report=auditFloor({colliders});
+  const {colliders,report,store=STORE,starts=STARTS,shortcuts=SHORTCUTS,route=ROUTE}=await loadSource();
   const fingerprint=reportFingerprint(colliders);
-  const html=renderFloorPlan({colliders,report,fingerprint,label});
+  const auditFingerprint=diagnosticFingerprint();
+  const html=renderFloorPlan({colliders,report,fingerprint,auditFingerprint,label,store,starts,shortcuts,route});
   mkdirSync(out,{recursive:true});
   writeFileSync(join(out,'designer-floor-plan.html'),html);
-  const summary={fingerprint,label,step:report.step,reach,refugeReach,practicalReach,practicalCatchArea,stats:report.stats,names:NAMES,practicalStats:report.practicalStats,practicalNames:PATCH_NAMES,edgeCount:report.edgeCount,roomStats:report.roomStats,shortcuts:SHORTCUTS.length,store:STORE};
+  const summary={fingerprint,auditFingerprint,label,step:report.step,reach,refugeReach,practicalReach,practicalCatchArea,stats:report.stats,names:NAMES,practicalStats:report.practicalStats,practicalNames:PATCH_NAMES,edgeCount:report.edgeCount,roomStats:report.roomStats,shortcuts:shortcuts.length,store};
   writeFileSync(join(out,'diagnostic-summary.json'),JSON.stringify(summary,null,2)+'\n');
   console.log(summary);
   console.log('Wrote local HTML and JSON to '+out);
   // Always produce the diagnostic for debugging; strict mode additionally
   // returns a nonzero status when the layout has any uncatchable sample.
-  if(strict && report.stats[CLASS.UNREACHABLE]) process.exitCode=1;
+  return strict && report.stats[CLASS.UNREACHABLE] ? 1 : 0;
 }
 if(process.argv[1] && resolvePath(process.argv[1])===fileURLToPath(import.meta.url))
-  run().catch(error=>{console.error(error.message);process.exitCode=1;});
+  run().then(code=>{process.exitCode=code;}).catch(error=>{console.error(error.message);process.exitCode=1;});
 
