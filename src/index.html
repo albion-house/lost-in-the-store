@@ -25,13 +25,16 @@
   <input inputmode="numeric" autocomplete="off" id="room" required pattern="[0-9]{6}" maxlength="6" placeholder="000000">
   <button>Join game</button><a href="/?tv">Use as TV</a></form>
   <div id="controls" hidden>
-    <canvas width="130" height="130"></canvas><h2></h2>
+    <div id="who"><canvas width="130" height="130"></canvas><h2></h2></div>
+    <div id="look" aria-hidden="true"><i></i></div>
+    <p>Top thumb looks. Bottom thumb walks.</p>
+    <div id="move">
     <div id="stick" aria-hidden="true"><i></i></div>
-    <p>Push up to walk, sideways to turn</p>
     <div id="pad" role="group" aria-label="Move with buttons">
       <button aria-label="up">▲</button>
       <button aria-label="left">◀</button><button aria-label="right">▶</button>
       <button aria-label="down">▼</button>
+    </div>
     </div>
   </div>
 </main>

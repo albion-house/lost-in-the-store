@@ -22,45 +22,90 @@ let socket,
   scene,
   beating,
   sent = 0,
-  push = [0, 0],
-  told = '0 0',
+  push = [0, 0, 0],
+  told = '0 0 0',
+  legacy = false,
   won = false
 const send = data => {
   if (socket?.readyState === WebSocket.OPEN) socket.send(data)
 }
-// Tell the Worker the push now held: turn and forward, each from -1 to 1.
+// Tell the Worker the push now held: turn, forward and strafe, each from -1
+// to 1. The Worker sets the speeds, so a phone can ask for no more than full.
 function tell() {
   clearTimeout(beating)
   const now = Date.now(),
-    text = push.map(n => Math.round(n * 100) / 100).join(' ')
-  const still = text === '0 0'
+    text = push.map(n => Math.round(n * 100) / 100 || 0).join(' ')
+  const still = text === '0 0 0'
   if (still && told === text) return
   // Stopping goes out at once. Everything else waits out the gap.
   const wait = still ? 0 : sent + (text === told ? beat : gap) - now
   if (wait > 0) return (beating = setTimeout(tell, wait))
   sent = now
   told = text
-  send('m ' + text)
+  // Older Workers accept only turn and forward. Keep those controls usable
+  // during a rollout until the room reconnects to a Worker with strafe.
+  send('m ' + (legacy ? text.slice(0, text.lastIndexOf(' ')) : text))
   if (!still) beating = setTimeout(tell, beat)
 }
-// The stick, the cross and the keys each hold their own push. The one moved
-// last leads; letting go of it hands back to whichever is still held.
-// Left and right turn. Up walks forward and down backs away.
-const holds = new Map()
-function steer(source, turn = 0, forward = 0) {
-  holds.delete(source)
-  if (turn || forward) holds.set(source, [turn, forward])
-  if (won) holds.clear()
-  push = [...holds.values()].pop() ?? [0, 0]
+// Looking and moving are held apart, so neither ever changes the other. The
+// stick, the cross and the keys each hold their own; the one moved last
+// leads, and letting go of it hands back to whichever is still held.
+const looks = new Map(),
+  moves = new Map()
+function hold(held, source, ...amount) {
+  held.delete(source)
+  if (amount.some(Boolean)) held.set(source, amount)
+  if (won) looks.clear(), moves.clear()
+  push = [
+    ...([...looks.values()].pop() ?? [0]),
+    ...([...moves.values()].pop() ?? [0, 0])
+  ]
   tell()
 }
+// A left turn is positive. Forward and a step to the right are positive.
+const look = (source, turn = 0) => hold(looks, source, turn)
+const move = (source, forward = 0, strafe = 0) => hold(moves, source, forward, strafe)
+// A resting thumb inside the dead zone does nothing. Past it the push grows
+// from nothing, so there is no jump at the edge.
+const past = (size, dead) => Math.max(0, Math.min(1, size) - dead) / (1 - dead)
+const rest = { look: 0.24, move: 0.18 }
 // Let go of everything.
+const resets = []
 function stop() {
-  holds.clear()
-  steer()
-  $('#stick').style.cssText = ''
+  for (const reset of resets) reset()
+  looks.clear()
+  moves.clear()
+  look()
+  for (const id of ['#look', '#stick']) $(id).style.cssText = ''
 }
-const pads = { up: [0, 1], down: [0, -1], left: [1, 0], right: [-1, 0] }
+// Keep the screen on while in a room, the win screen included: a phone that
+// locks itself drops out of the game. Where the browser has no wake lock or
+// refuses one, as in low power mode, play goes on without it, and the next
+// touch, reconnection or return to the page asks again.
+let lock,
+  asking,
+  joined = false
+async function awake() {
+  if (!joined || lock || asking || document.visibilityState !== 'visible') return
+  if (!navigator.wakeLock) return
+  asking = true
+  try {
+    const got = await navigator.wakeLock.request('screen')
+    got.addEventListener('release', () => {
+      if (lock === got) lock = undefined
+    })
+    lock = got
+    if (!joined) sleep()
+  } catch {}
+  asking = false
+}
+function sleep() {
+  joined = false
+  lock?.release().catch(() => {})
+  lock = undefined
+}
+document.addEventListener('visibilitychange', awake)
+addEventListener('pointerdown', awake)
 // What has fallen, as last heard, so each new fall is announced once.
 let fallen, hush
 function damage(broke, cost) {
@@ -75,7 +120,8 @@ function damage(broke, cost) {
   clearTimeout(hush)
   hush = setTimeout(() => ($('#fell').textContent = ''), 3500)
 }
-function render({ p, online, role, round, won: found, broke, cost }) {
+function render({ p, online, role, round, won: found, broke = [], cost = 0 }) {
+  legacy = p[0].length < 7
   damage(broke, cost)
   if (tv) {
     scene?.hear(p, found, broke)
@@ -128,6 +174,8 @@ function connect(code) {
   clearTimeout(retry)
   $('form').hidden = true
   status.textContent = 'Connecting…'
+  joined = true
+  awake()
   const ws = (socket = new WebSocket(
     (location.protocol === 'https:' ? 'wss://' : 'ws://') +
       location.host +
@@ -137,6 +185,7 @@ function connect(code) {
   let received = Date.now(),
     failed = false
   ws.onopen = () => {
+    awake()
     const id = 'player-' + code
     if (!tv && !localStorage.getItem(id))
       localStorage.setItem(id, crypto.randomUUID())
@@ -160,6 +209,7 @@ function connect(code) {
     status.textContent = state.error || ''
     if (!state.error) return render(state)
     failed = true
+    sleep()
     won = false
     $('#win').hidden = true
     ws.close()
@@ -241,59 +291,108 @@ else {
     join($('#room').value)
   }
   if (/^\d{6}$/.test(params.get('join'))) join(params.get('join'))
-  const stick = $('#stick')
-  const aim = e => {
-    const box = stick.getBoundingClientRect()
-    const x = (e.clientX - box.left) / box.width * 2 - 1,
-      y = (e.clientY - box.top) / box.height * 2 - 1
-    const size = Math.hypot(x, y),
-      reach = Math.min(1, size) / (size || 1)
-    stick.style.setProperty('--x', x * reach)
-    stick.style.setProperty('--y', y * reach)
-    // A small dead zone keeps a resting thumb still. Past it, how far the
-    // thumb is from the middle sets how fast.
-    if (size < 0.22) steer('stick')
-    else steer('stick', -x * reach, -y * reach)
+  // On a phone the bill sits beside the player's name, clear of every control.
+  $('#who').append($('#damage'))
+  // Each stick follows the one touch that landed on it, so two thumbs work
+  // at once, and losing that touch any way at all stops that stick only.
+  function thumb(el, aim, drop) {
+    let id
+    resets.push(() => { id = undefined })
+    el.onpointerdown = e => {
+      if (id !== undefined) return
+      id = e.pointerId
+      el.setPointerCapture(id)
+      aim(e, el.getBoundingClientRect())
+    }
+    el.onpointermove = e => {
+      if (e.pointerId === id) aim(e, el.getBoundingClientRect())
+    }
+    el.onlostpointercapture = el.onpointercancel = el.onpointerup = e => {
+      if (e.pointerId !== id) return
+      id = undefined
+      el.style.cssText = ''
+      drop()
+    }
+    el.oncontextmenu = e => e.preventDefault()
   }
-  stick.onpointerdown = e => {
-    stick.setPointerCapture(e.pointerId)
-    aim(e)
-  }
-  stick.onpointermove = e => {
-    if (stick.hasPointerCapture(e.pointerId)) aim(e)
-  }
-  stick.onlostpointercapture = stick.onpointercancel = stick.onpointerup = () => {
-    steer('stick')
-    stick.style.cssText = ''
-  }
-  stick.oncontextmenu = e => e.preventDefault()
+  // The bottom stick walks: up is forward, sideways is a sidestep, and
+  // anything between is that direction, no faster than straight ahead.
+  thumb(
+    $('#stick'),
+    (e, box) => {
+      const x = ((e.clientX - box.left) / box.width) * 2 - 1,
+        y = ((e.clientY - box.top) / box.height) * 2 - 1
+      const size = Math.hypot(x, y) || 1,
+        shown = Math.min(1, size) / size,
+        speed = past(size, rest.move) / size
+      $('#stick').style.setProperty('--x', x * shown)
+      $('#stick').style.setProperty('--y', y * shown)
+      move('stick', -y * speed, x * speed)
+    },
+    () => move('stick')
+  )
+  // The top stick only looks left and right. The turn grows with the square
+  // of the push, so a small push is a fine adjustment.
+  thumb(
+    $('#look'),
+    (e, box) => {
+      const x = Math.max(-1, Math.min(1, ((e.clientX - box.left) / box.width) * 2 - 1))
+      $('#look').style.setProperty('--x', x)
+      look('stick', -Math.sign(x) * past(Math.abs(x), rest.look) ** 2)
+    },
+    () => look('stick')
+  )
+  const pads = { up: [1, 0], down: [-1, 0], left: [0, -1], right: [0, 1] }
   for (const button of document.querySelectorAll('#pad button')) {
     const way = pads[button.ariaLabel]
     button.onpointerdown = e => {
       button.setPointerCapture(e.pointerId)
-      steer('pad', ...way)
+      move('pad', ...way)
     }
     button.onlostpointercapture = button.onpointercancel = button.onpointerup = () =>
-      steer('pad')
+      move('pad')
     // A screen reader or the Enter key clicks without a pointer: one short step.
     button.onclick = e => {
       if (e.detail) return
-      steer('pad', ...way)
-      setTimeout(() => steer('pad'), 300)
+      move('pad', ...way)
+      setTimeout(() => move('pad'), 300)
     }
     button.oncontextmenu = e => e.preventDefault()
   }
-  const arrow = e => pads[e.key.toLowerCase().replace('arrow', '')]
-  let key
+  // Keys, for a desk: W A S D or the up and down arrows walk and sidestep,
+  // the left and right arrows or Q and E look.
+  const keys = {
+    w: [0, 1, 0],
+    arrowup: [0, 1, 0],
+    s: [0, -1, 0],
+    arrowdown: [0, -1, 0],
+    a: [0, 0, -1],
+    d: [0, 0, 1],
+    arrowleft: [1, 0, 0],
+    q: [1, 0, 0],
+    arrowright: [-1, 0, 0],
+    e: [-1, 0, 0]
+  }
+  const down = new Set()
+  const typed = () => {
+    const [turn, forward, strafe] = [0, 1, 2].map(i =>
+      [...down].reduce((sum, key) => sum + keys[key][i], 0)
+    )
+    const size = Math.hypot(forward, strafe) || 1
+    look('key', turn)
+    move('key', forward / size, strafe / size)
+  }
   window.onkeydown = e => {
-    if (!arrow(e) || $('#controls').hidden) return
+    const key = e.key.toLowerCase()
+    if (!keys[key] || $('#controls').hidden || e.target.matches('input')) return
     e.preventDefault()
-    key = e.key
-    steer('key', ...arrow(e))
+    down.add(key)
+    typed()
   }
   window.onkeyup = e => {
-    if (e.key === key) steer('key')
+    if (down.delete(e.key.toLowerCase())) typed()
   }
+  resets.push(() => down.clear())
   window.onblur = window.onpagehide = document.onvisibilitychange = stop
 }
 $('#again').onclick = () => send('again')

@@ -25,8 +25,9 @@ const lease = 12000
 const hour = 3600000
 // Rooms from an earlier release can reconnect before anyone creates a new
 // room, so every request path waits for the columns added since 0.1.0.
-// ap and bp hold Parent and Baby as [x, z, heading, turn, forward, time]:
-// where they stood at that time and the push their phone held from then on.
+// ap and bp hold Parent and Baby as [x, z, heading, turn, forward, time,
+// strafe]: where they stood at that time and the push their phone held from
+// then on. Strafe came last, in 0.7.0, so an older row reads as no strafe.
 const added = [
   'maze TEXT',
   'w INTEGER',
@@ -35,7 +36,8 @@ const added = [
   'ap TEXT',
   'bp TEXT',
   'won INTEGER DEFAULT 0',
-  // What the baby has knocked over this round: a JSON list of ids.
+  // What the baby has knocked over: a JSON list of "round:id", so a list left
+  // behind by a round that is over counts for nothing.
   'broke TEXT'
 ]
 const placed = (code, round, now) =>
@@ -191,17 +193,19 @@ function connect(db, code) {
       // Only the baby's own phone records a fall, as it reports each stretch
       // of crawling, so nothing is missed and nothing is recorded twice.
       const broke = JSON.parse(row.broke || '[]')
+        .map(String)
+        .filter(entry => entry.startsWith(round + ':'))
+        .map(entry => entry.slice(entry.indexOf(':') + 1))
       const fell = []
       for (const who of ['a', 'b']) {
-        const [x, z, heading, turn, forward, since] = held[who]
-        const moving = !row.won && (turn || forward)
+        const [x, z, heading, turn, forward, since, strafe = 0] = held[who]
+        const moving = !row.won && (turn || forward || strafe)
         const seconds = moving ? Math.min((now - since) / 1000, coast) : 0
         stand[who] = advance(
           colliders,
           bodies[who],
           [x, z, heading],
-          turn,
-          forward,
+          [turn, forward, strafe],
           seconds,
           who === 'b' && seat === 'b'
             ? (x, z) => fell.push(...bumped(x, z, [...broke, ...fell]))
@@ -209,7 +213,8 @@ function connect(db, code) {
         )
         left[who] = moving ? coast - seconds : 0
       }
-      const push = /^m (-?[01](?:\.\d\d?)?) (-?[01](?:\.\d\d?)?)$/.exec(data)
+      // m turn forward strafe. Pages from before 0.7.0 send no strafe.
+      const push = /^m (-?[01](?:\.\d\d?)?) (-?[01](?:\.\d\d?)?)(?: (-?[01](?:\.\d\d?)?))?$/.exec(data)
       let won = Boolean(row.won)
       if (!won && reunited(colliders, stand.a, stand.b)) {
         // Both stop where they met. If either moved since the read, the next
@@ -237,17 +242,17 @@ function connect(db, code) {
           .prepare(
             `UPDATE games SET broke=? WHERE code=? AND bkey=? AND COALESCE(round,0)=?`
           )
-          .bind(JSON.stringify(broke), code, key, round)
+          .bind(JSON.stringify(broke.map(id => round + ':' + id)), code, key, round)
           .run()
       }
       if (seat) {
         if (push && !won) {
           // The push a phone sends holds from now until its next message.
-          const [turn, forward] = [push[1], push[2]].map(n =>
+          const [turn, forward, strafe] = [push[1], push[2], push[3] ?? 0].map(n =>
             Math.max(-1, Math.min(1, Number(n)))
           )
-          held[seat] = [...stand[seat], turn, forward, now]
-          left[seat] = turn || forward ? coast : 0
+          held[seat] = [...stand[seat], turn, forward, now, strafe]
+          left[seat] = turn || forward || strafe ? coast : 0
           const { meta } = await db
             .prepare(
               `UPDATE games SET ${seat}time=?, ${seat}p=? WHERE code=? AND expires>?
@@ -267,12 +272,14 @@ function connect(db, code) {
       }
       send({
         role,
-        // x, z, heading now, then the push still held and the seconds it has left.
+        // x, z, heading now, then the push still held (turn, forward), the
+        // seconds it has left, and its strafe.
         p: ['a', 'b'].map(who => [
           ...stand[who],
           left[who] ? held[who][3] : 0,
           left[who] ? held[who][4] : 0,
-          Math.round(left[who] * 1000) / 1000
+          Math.round(left[who] * 1000) / 1000,
+          left[who] ? held[who][6] ?? 0 : 0
         ]),
         online: [row.atime, row.btime].map(t => now - t < lease),
         round,
