@@ -4,11 +4,12 @@
 import { blocked, resolve, BABY, PARENT, STARTS } from './kit.js'
 
 // Metres per second in any direction, radians per second of turning at
-// most, and the body collision uses. A quarter turn takes about 0.7 seconds
-// with the look stick held right over.
+// most, and the body collision uses. The turn is slow on purpose: a quarter
+// turn takes about a second with the look stick held right over. The stick's
+// own response, in stick.js, decides how soon it gets there.
 export const bodies = {
-  a: { ...PARENT, speed: 2.7, turn: 2.2 },
-  b: { ...BABY, speed: 1.55, turn: 2.2 }
+  a: { ...PARENT, speed: 2.7, turn: 1.6 },
+  b: { ...BABY, speed: 1.55, turn: 1.6 }
 }
 // How fast a full push on the look stick raises or lowers the gaze, per
 // second. The gaze runs from -1, as far down as a player may look, to 1, as

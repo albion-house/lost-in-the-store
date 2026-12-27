@@ -74,7 +74,7 @@ forward, strafe and lift (look up or down), each from -1 to 1, as
 from before 0.8.0 no lift, and both still play; today's page sends an older
 Worker only what it takes. The Worker keeps each player's gaze, from -1 (as
 far down as they may look) to 1, and the TV only tips its cameras by it: the
-camera behind a player stays where it stood. The Worker sets the speeds: 2.2
+camera behind a player stays where it stood. The Worker sets the speeds: 1.6
 radians a second of turning at most, a gaze that goes bottom to top in about
 a second, and one walking speed in every direction,
 so a diagonal is no faster. The room's row in D1 keeps where each player

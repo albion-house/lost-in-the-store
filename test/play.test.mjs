@@ -201,9 +201,9 @@ test('the Worker walks the route and keeps the shortcuts for the baby', () => {
   assert.equal(reunited(colliders, [8.2, 5], [8.9, 5]), true)
   assert.equal(reunited(colliders, [24.6, 6.0], [24.6, 6.8]), true)
   // A turn with no push spins in place.
-  assert.deepEqual(advance(colliders, bodies.b, [5, 5, 0], [1, 0, 0], 0.2), [5, 5, 0.44])
+  assert.deepEqual(advance(colliders, bodies.b, [5, 5, 0], [1, 0, 0], 0.2), [5, 5, 0.32])
   // The Worker sets the turn rate: asking for more than full gets full.
-  assert.deepEqual(advance(colliders, bodies.b, [5, 5, 0], [9, 0, 0], 0.2), [5, 5, 0.44])
+  assert.deepEqual(advance(colliders, bodies.b, [5, 5, 0], [9, 0, 0], 0.2), [5, 5, 0.32])
 })
 
 test('a push goes any way at one speed and a sidestep keeps the heading', () => {
@@ -945,7 +945,7 @@ test(
     now = (await say('m 0 0')).p[0]
     assert.deepEqual(now.slice(0, 2), before.slice(0, 2))
     const swung = Math.atan2(Math.sin(now[2] - before[2]), Math.cos(now[2] - before[2]))
-    assert.ok(swung > 0.4 && swung < 2.2 * 0.6, 'turned ' + swung)
+    assert.ok(swung > 0.4 && swung < 1.6 * 0.6, 'turned ' + swung)
     // The same socket may send the new push: a sidestep, facing the same way.
     before = now
     const held = (await say('m 0 0 -1')).p[0]
