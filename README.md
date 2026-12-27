@@ -5,13 +5,18 @@ browser. Scan its QR on two phones or open the same Site on each phone and
 enter the six digits. All three browsers need access to the private Site.
 Use **Join by code** or **Use as TV** if a browser guesses the wrong screen.
 
-The first phone moves Parent on the left. The second moves Baby on the right.
-Hold and drag the joystick, or use the arrow buttons or arrow keys, go around
-the shelves and meet on one tile. All three screens say **Found each other!**
-Press **Play again** on any screen for a new, bigger store. Both phones stay
-paired and keep their roles. **Fullscreen** fills the TV.
+The store is the Hazelnook showroom in 3D. The TV shows it through Parent's
+eyes on the left and Baby's on the right. The first phone moves Parent and the
+second moves Baby. Push the joystick up to walk and sideways to turn; a
+harder push is faster. The cross of arrow buttons under it, and the arrow
+keys, do the same. Baby fits through crawl holes, under tables and racks and
+behind the sofa, where Parent cannot. Get within arm's reach, with no wall
+between, and all three screens say **Found each other!** Press **Play again**
+on any screen for new starting places. Both phones stay paired and keep their
+roles. **Fullscreen** fills the TV. **Classic store** on the TV opens the tile
+store from 0.2.0 at /classic.
 
-Every screen shows the version, such as 0.2.0 · Replay, linked to the
+Every screen shows the version, such as 0.3.0 · Showroom, linked to the
 [changelog](src/changelog.html) the Site serves at /changelog.
 [version.js](src/version.js) names the release.
 
@@ -32,25 +37,44 @@ npm test
 
 [play.test.mjs](test/play.test.mjs) opens the actual Worker in Miniflare with
 local D1. Three isolated Chromium contexts use the player UI. One decodes the
-rendered QR and the other enters the code. They check walls, the joystick's
-hold, turn, release and blur, fullscreen, the Reload buttons and the version,
-then walk to a reunion over real WebSockets and play two more rounds. A second
-playtest starts from a table and room as 0.1.0 wrote them. Set PREVIEW=1 to
-save the TV and a phone under ~/.cache/lost-in-the-store. No hosted access
-needed.
+rendered QR and the other enters the code. Both phones walk at once with the
+joystick; a wall and the sofa stop Parent; Baby crawls through a hole that
+stops Parent; they meet and all three screens celebrate; then they play two
+more rounds. It also checks the cross's layout, turning, the arrow keys,
+blur, fullscreen, Reload, the version, and that no request leaves the Site.
+Other tests walk the route and all nine baby-only shortcuts through the
+Worker's movement code, move a room from 0.2.0 into the showroom, and play
+the classic store. To place players the playtest writes the room's row in D1.
+Set PREVIEW=1 to save the TV and a phone under ~/.cache/lost-in-the-store. No
+hosted access needed.
 
 ## Build and sync
 
-[build.mjs](build.mjs) bundles the client, QR encoder, styles and HTML into a
-single ESM Worker with no external asset requests. Run `npm run build` to
-produce site/dist/server/index.js and the matching dist/chatgpt copy.
+[build.mjs](build.mjs) bundles everything into a single ESM Worker with no
+external requests: the client, QR encoder, styles and HTML, the TV's 3D
+scene with three.js, the 81 furniture models the layout uses as one pack, and
+the 0.2.0 tile store. Run `npm run build` to produce
+site/dist/server/index.js and the matching dist/chatgpt copy.
 [hosting.json](site/.openai/hosting.json) identifies the existing private Site
 and its DB binding. [worker.js](src/worker.js) accepts WebSocketPair connections.
-Only the Worker moves players. D1 checks walls and the win condition atomically.
-[map.js](src/map.js) generates each round's store, which the room's row keeps.
-The TV asks for snapshots over its socket every 150 ms, so clients may land on
-different isolates. [sitesync.json](sitesync.json) declares no collections
-because transient room state stays in D1.
+
+Only the Worker moves players. A phone sends the push it holds: turn and
+forward, each from -1 to 1. The room's row in D1 keeps where each player
+stood and that push. For every message the Worker works out where both stand
+now with [sim.js](src/showroom/sim.js), against the collision boxes the build
+takes from the layout, and decides the reunion. A phone that goes quiet stops
+after 0.6 seconds. A moving phone writes about four times a second and a
+still one once every 1.5 seconds; the TV's snapshots every 150 ms only read.
+The TV runs the same movement code between snapshots, to draw smoothly; what
+it works out is never sent back.
+
+The layout, the collision rules, the models and three.js live in
+[experiments/kit-showroom](experiments/kit-showroom), whose
+[ASSETS.md](experiments/kit-showroom/ASSETS.md) gives each file's source and
+license. [kit.js](src/showroom/kit.js) is the only file that reaches into it.
+[people.js](src/showroom/people.js) draws Parent and Baby as stand-ins.
+[sitesync.json](sitesync.json) declares no collections because transient room
+state stays in D1.
 
 For the owner of the existing, initially deployed Site, use a clean main checkout
 and [sitesync 45f0c37](https://github.com/codekiln/sitesync/commit/45f0c373270b09bdbbf4e344d54e4ddcce82f77f)

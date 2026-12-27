@@ -1,0 +1,339 @@
+// The TV's view of the Hazelnook showroom: Parent's eyes on the left half of
+// one canvas, Baby's on the right. 1 unit = 1 m, y up, heading 0 faces +z.
+// The Worker says where both stand; this file only draws them.
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js'
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import kit from 'kit:index'
+import colliders from 'kit:colliders'
+import { buildShowroom, footprint, roomAt, STORE } from './kit.js'
+import { advance, bodies } from './sim.js'
+import { createBaby, createParent } from './people.js'
+
+const PAL = {
+  oat: '#f1e6d4', cream: '#f7f0e4', hazel: '#7a5239', hazelDark: '#573a29', forest: '#24443a',
+  clay: '#c8643f', blush: '#e6b8a0', moss: '#8da583', plum: '#6d4a5c', ink: '#2a211c', oak: '#c99f72'
+}
+// Kenney's kit names its materials; repaint each one into the store's palette.
+const KENNEY_MAT = {
+  wood: { color: '#c99f72' }, woodDark: { color: '#8b5b3d' },
+  metal: { color: '#ddd5c8', roughness: 0.55 }, metalDark: { color: '#4b4641', roughness: 0.5 },
+  metalMedium: { color: '#7d766d', roughness: 0.5 }, metalLight: { color: '#f3eee5', roughness: 0.6 },
+  carpet: { color: '#c8643f' }, carpetDarker: { color: '#9a4a31' }, carpetWhite: { color: '#f6efe4' },
+  carpetBlue: { color: '#8da583' }, _defaultMat: { color: '#f4ede2' },
+  glass: { color: '#d6e4da', opacity: 0.35, roughness: 0.1 },
+  lamp: { color: '#fff0cf', emissive: '#ffd9a0', emissiveIntensity: 1.6 },
+  plant: { color: '#5c8f58' }, fur: { color: '#b98a62' }
+}
+const MIME = { glb: 'model/gltf-binary', gltf: 'model/gltf+json', bin: 'application/octet-stream', png: 'image/png' }
+
+// A browser that draws in software gets the plain picture from the start.
+function software() {
+  const gl = document.createElement('canvas').getContext('webgl2')
+  const info = gl?.getExtension('WEBGL_debug_renderer_info')
+  return /swiftshader|llvmpipe|software/i.test(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '')
+}
+
+export async function open({ canvas, pack, where, marks, progress }) {
+  // 0 draws everything, 1 drops ambient occlusion, 2 drops shadows and sharpness.
+  let plain = software() ? 2 : 0
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !plain, powerPreference: 'high-performance' })
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  renderer.toneMapping = THREE.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 0.95
+  renderer.outputColorSpace = THREE.SRGBColorSpace
+
+  const scene = new THREE.Scene()
+  scene.background = new THREE.Color('#e9dcc6')
+  scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture
+  scene.environmentIntensity = 0.42
+  scene.add(new THREE.HemisphereLight('#fff1dc', '#8a6648', 0.38))
+  const sun = new THREE.DirectionalLight('#ffe2bf', 1.7)
+  sun.position.set(STORE.w / 2 + 7, 16, STORE.d / 2 + 5)
+  sun.target.position.set(STORE.w / 2, 0, STORE.d / 2)
+  sun.castShadow = true
+  sun.shadow.mapSize.set(4096, 4096)
+  Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 16, bottom: -16, near: 1, far: 40 })
+  sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; sun.shadow.radius = 4
+  scene.add(sun, sun.target)
+  const lamps = []
+
+  function canvasTex(w, h, draw, opts = {}) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h
+    draw(c.getContext('2d'), w, h)
+    const t = new THREE.CanvasTexture(c)
+    t.colorSpace = THREE.SRGBColorSpace
+    t.anisotropy = renderer.capabilities.getMaxAnisotropy()
+    if (opts.repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...opts.repeat) }
+    return t
+  }
+  const rng = seed => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296
+  const shade = (w, h, paint) => new THREE.MeshBasicMaterial({
+    map: canvasTex(w, h, paint), transparent: true, opacity: 0.4, depthWrite: false, color: '#2a160c'
+  })
+  const blobMat = shade(128, 128, g => {
+    const r = g.createRadialGradient(64, 64, 8, 64, 64, 64)
+    r.addColorStop(0, 'rgba(0,0,0,1)'); r.addColorStop(0.55, 'rgba(0,0,0,.55)'); r.addColorStop(1, 'rgba(0,0,0,0)')
+    g.fillStyle = r; g.fillRect(0, 0, 128, 128)
+  })
+  const stripMat = shade(8, 64, g => {
+    const r = g.createLinearGradient(0, 0, 0, 64)
+    r.addColorStop(0, 'rgba(0,0,0,1)'); r.addColorStop(1, 'rgba(0,0,0,0)')
+    g.fillStyle = r; g.fillRect(0, 0, 8, 64)
+  })
+
+  const placements = []
+  const staticGroup = new THREE.Group(); scene.add(staticGroup)
+  const matCache = new Map()
+  function flat(color, extra = {}) {
+    const k = color + JSON.stringify(extra)
+    if (!matCache.has(k)) matCache.set(k, new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, ...extra }))
+    return matCache.get(k)
+  }
+  const api = {
+    THREE, PAL, scene, flat, canvasTex, rng,
+    box(x, y, z, w, h, d, color, o = {}) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), typeof color === 'string' ? flat(color, o.mat) : color)
+      m.position.set(x, y, z); if (o.rot) m.rotation.y = o.rot * Math.PI / 180
+      m.castShadow = o.cast !== false; m.receiveShadow = true
+      staticGroup.add(m)
+      return m
+    },
+    // The Worker holds the boxes players bump into. The picture needs none.
+    collide() {},
+    strip(x0, z0, x1, z1, side, w = 0.55) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(Math.hypot(x1 - x0, z1 - z0), w), stripMat)
+      m.rotation.x = -Math.PI / 2
+      const a = Math.atan2(z1 - z0, x1 - x0)
+      m.rotation.z = -a + (side < 0 ? Math.PI : 0)
+      m.position.set((x0 + x1) / 2 - Math.sin(a) * side * w / 2, 0.011, (z0 + z1) / 2 + Math.cos(a) * side * w / 2)
+      m.renderOrder = 2; staticGroup.add(m)
+    },
+    blob(x, z, w, d, rot = 0, y = 0.013) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(w, d), blobMat)
+      m.rotation.x = -Math.PI / 2; m.rotation.z = rot * Math.PI / 180; m.position.set(x, y, z)
+      m.renderOrder = 3; staticGroup.add(m)
+    },
+    put(key, x, z, rot = 0, opts = {}) { placements.push({ key, x, y: opts.y || 0, z, rot, opts }) },
+    add(o) { staticGroup.add(o); return o },
+    light(x, y, z, color = '#ffc88a', power = 16, dist = 10) {
+      const l = new THREE.PointLight(color, power, dist, 1.8); l.position.set(x, y, z); scene.add(l); lamps.push(l); return l
+    }
+  }
+
+  // The furniture arrives as one file. Hand each model inside it to the
+  // loader as a blob, so nothing else is fetched.
+  const bytes = await (await fetch(pack)).arrayBuffer()
+  const packed = new Map()
+  for (const [file, [at, len]] of Object.entries(kit.files))
+    packed.set(file, URL.createObjectURL(new Blob([bytes.slice(at, at + len)], { type: MIME[file.split('.').pop()] })))
+  const manager = new THREE.LoadingManager()
+  manager.setURLModifier(url => packed.get(url.replace(/^\.\//, '')) || url)
+  const loader = new GLTFLoader(manager)
+  const models = new Map()
+
+  // KayKit ships one small colour atlas whose fabrics are baby blue and yellow.
+  // Repaint those two families into the store's palette, keeping the shading.
+  function repaint(map, to) {
+    const img = map.image, c = document.createElement('canvas')
+    c.width = img.width; c.height = img.height
+    const g = c.getContext('2d'); g.drawImage(img, 0, 0)
+    const d = g.getImageData(0, 0, c.width, c.height), px = d.data
+    const hsl = { h: 0, s: 0, l: 0 }, col = new THREE.Color(), target = {}
+    for (const k of ['blue', 'yellow']) { target[k] = {}; new THREE.Color(to[k]).getHSL(target[k], THREE.SRGBColorSpace) }
+    for (let i = 0; i < px.length; i += 4) {
+      col.setRGB(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255, THREE.SRGBColorSpace).getHSL(hsl, THREE.SRGBColorSpace)
+      const h = hsl.h * 360
+      const fam = hsl.s > 0.3 && h > 165 && h < 265 ? 'blue' : hsl.s > 0.78 && h > 25 && h < 68 ? 'yellow' : null
+      if (!fam) continue
+      const t = target[fam]
+      col.setHSL(t.h, t.s, Math.max(0, Math.min(1, t.l * hsl.l / (fam === 'blue' ? 0.56 : 0.66))), THREE.SRGBColorSpace)
+      const out = { r: 0, g: 0, b: 0 }; col.getRGB(out, THREE.SRGBColorSpace)
+      px[i] = out.r * 255; px[i + 1] = out.g * 255; px[i + 2] = out.b * 255
+    }
+    g.putImageData(d, 0, 0)
+    const t = new THREE.CanvasTexture(c)
+    t.flipY = map.flipY; t.colorSpace = map.colorSpace; t.wrapS = map.wrapS; t.wrapT = map.wrapT
+    t.magFilter = map.magFilter; t.minFilter = map.minFilter; t.generateMipmaps = map.generateMipmaps
+    return t
+  }
+  function kitMaterial(src, key, tint) {
+    if (key.startsWith('kaykit/')) {
+      const k = 'kaykit' + (tint ? JSON.stringify(tint) : '')
+      if (!matCache.has(k)) {
+        const m = src.clone(); m.roughness = 0.85; m.metalness = 0
+        m.map = repaint(src.map, { blue: PAL.moss, yellow: '#ecd3b6', ...(tint || {}) })
+        matCache.set(k, m)
+      }
+      return matCache.get(k)
+    }
+    const spec = { ...(KENNEY_MAT[src.name] || { color: '#' + src.color.getHexString() }) }
+    if (tint && tint[src.name]) spec.color = tint[src.name]
+    const { color, ...extra } = spec
+    if (extra.opacity) extra.transparent = true
+    return flat(color, extra)
+  }
+  function instantiate(p) {
+    const f = footprint(kit.models, p.key, p.opts)
+    const inner = models.get(p.key).clone(true)
+    inner.position.set(-f.cx, p.opts.keepY ? 0 : -f.y0, -f.cz)
+    const g = new THREE.Group(); g.add(inner)
+    const sv = p.opts.sv || [1, 1, 1]
+    g.scale.set(f.s * sv[0], f.s * sv[1], f.s * sv[2])
+    g.rotation.y = p.rot * Math.PI / 180
+    g.position.set(p.x, p.y, p.z)
+    g.traverse(o => {
+      if (!o.isMesh) return
+      o.material = Array.isArray(o.material) ? o.material.map(m => kitMaterial(m, p.key, p.opts.tint)) : kitMaterial(o.material, p.key, p.opts.tint)
+      o.castShadow = p.opts.cast !== false; o.receiveShadow = true
+    })
+    staticGroup.add(g)
+    if (p.y < 0.05 && p.opts.blob !== false && f.h > 0.12) api.blob(p.x, p.z, f.w + 0.5, f.d + 0.5, -p.rot)
+  }
+  // Merge every static mesh that shares a material into one draw call.
+  function mergeStatic() {
+    staticGroup.updateMatrixWorld(true)
+    const buckets = new Map(), keep = []
+    staticGroup.traverse(o => {
+      if (!o.isMesh) return
+      if (o.material.transparent || Array.isArray(o.material) || o.userData.keep || o.userData.ceiling) { if (!o.userData.ceiling) keep.push(o); return }
+      const k = o.material.uuid + (o.castShadow ? 'c' : 'n')
+      if (!buckets.has(k)) buckets.set(k, { mat: o.material, cast: o.castShadow, geos: [] })
+      let g = o.geometry.clone().applyMatrix4(o.matrixWorld)
+      if (g.index) g = g.toNonIndexed()
+      for (const name of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(name)) g.deleteAttribute(name)
+      if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2))
+      if (!g.attributes.normal) g.computeVertexNormals()
+      buckets.get(k).geos.push(g)
+    })
+    const merged = new THREE.Group()
+    for (const b of buckets.values()) {
+      const m = new THREE.Mesh(mergeGeometries(b.geos, false), b.mat)
+      m.castShadow = b.cast; m.receiveShadow = true; merged.add(m)
+    }
+    for (const o of keep) { const w = o.matrixWorld.clone(); o.removeFromParent(); w.decompose(o.position, o.quaternion, o.scale); merged.add(o) }
+    const top = staticGroup.getObjectByName('ceiling'); if (top) merged.add(top)
+    scene.remove(staticGroup); scene.add(merged)
+  }
+
+  buildShowroom(api)
+  const keys = [...new Set(placements.map(p => p.key))]
+  let done = 0
+  await Promise.all(keys.map(async key => {
+    models.set(key, (await loader.loadAsync(kit.models[key].file)).scene)
+    progress(++done, keys.length)
+  }))
+  placements.forEach(instantiate)
+  mergeStatic()
+
+  // Each player's own body sits on its own layer, so their camera never sees it.
+  const people = [
+    { who: 'a', body: createParent(THREE, flat), eye: 1.65, pitch: -0.05, lead: 0, cam: new THREE.PerspectiveCamera(68, 1, 0.05, 80), layer: 1, top: 2.0 },
+    { who: 'b', body: createBaby(THREE, flat), eye: 0.35, pitch: 0.17, lead: 0.12, cam: new THREE.PerspectiveCamera(74, 1, 0.03, 80), layer: 2, top: 0.75 }
+  ]
+  for (const p of people) {
+    p.body.group.traverse(o => { o.layers.set(p.layer); o.castShadow = true })
+    scene.add(p.body.group)
+    p.cam.rotation.order = 'YXZ'
+    Object.assign(p, { x: 0, z: 0, a: 0, off: [0, 0, 0], bob: 0, said: null })
+  }
+  people[0].cam.layers.enable(2); people[1].cam.layers.enable(1)
+
+  function makeComposer(cam) {
+    const c = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }))
+    c.addPass(new RenderPass(scene, cam))
+    const ao = new GTAOPass(scene, cam, 4, 4)
+    ao.blendIntensity = 1.0
+    ao.updateGtaoMaterial({ radius: 0.5, distanceExponent: 1.4, thickness: 1.5, scale: 1.25, samples: 12, distanceFallOff: 1, screenSpaceRadius: false })
+    ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 5, radiusExponent: 1, rings: 2, samples: 12 })
+    c.addPass(ao); c.addPass(new OutputPass())
+    return c
+  }
+
+  const turn = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
+  // Where the Worker's last answer puts a player this instant.
+  const predicted = p => {
+    const [x, z, a, steer, forward, left] = p.said
+    return advance(colliders, bodies[p.who], [x, z, a], steer, forward, Math.min((performance.now() - p.heard) / 1000, left))
+  }
+  const v3 = new THREE.Vector3()
+  function mark(el, viewer, target, x0, w, h) {
+    v3.set(target.x, target.top, target.z).project(viewer.cam)
+    let sx = v3.x, sy = v3.y
+    if (v3.z > 1) { sx = -sx; sy = -1; if (Math.abs(sx) < 0.3) sx = sx < 0 ? -1 : 1 }
+    sx = Math.max(-0.92, Math.min(0.92, sx)); sy = Math.max(-0.8, Math.min(0.8, sy))
+    el.style.transform = `translate(${x0 + (sx * 0.5 + 0.5) * w}px, ${(0.5 - sy * 0.5) * h}px) translate(-50%, -50%)`
+    const d = Math.hypot(target.x - viewer.x, target.z - viewer.z)
+    el.lastElementChild.textContent = d < 10 ? d.toFixed(1) + ' m' : Math.round(d) + ' m'
+  }
+
+  let last = performance.now(), slow = 0, grade = -1
+  function frame(time) {
+    requestAnimationFrame(frame)
+    if (!people[0].said) return
+    const dt = Math.min((time - last) / 1000, 0.1); last = time
+    // A TV that cannot keep up gets a plainer picture, a step at a time.
+    slow = dt > 1 / 24 ? slow + dt : Math.max(0, slow - dt)
+    if (slow > 2.5 && plain < 2) { plain++; slow = 0 }
+    if (grade !== plain) {
+      grade = plain
+      renderer.setPixelRatio(plain === 2 ? Math.min(devicePixelRatio, 1) * 0.6 : Math.min(devicePixelRatio, 2))
+      renderer.shadowMap.enabled = plain < 2
+      sun.castShadow = plain < 2
+      lamps.forEach((l, i) => (l.visible = plain < 2 || i % 2 === 0))
+      scene.traverse(o => o.material && (o.material.needsUpdate = true))
+    }
+    const w = canvas.clientWidth, h = canvas.clientHeight, half = Math.floor(w / 2)
+    renderer.setSize(w, h, false)
+    renderer.setScissorTest(true)
+    for (const p of people) {
+      const [x, z, a] = predicted(p)
+      // A correction from the Worker eases in, so the camera never snaps.
+      const fade = Math.exp(-dt * 10)
+      p.off = p.off.map(v => v * fade)
+      const nx = x + p.off[0], nz = z + p.off[1]
+      p.bob += Math.hypot(nx - p.x, nz - p.z)
+      p.body.walk(Math.hypot(nx - p.x, nz - p.z) / Math.max(dt, 1e-3), dt)
+      p.x = nx; p.z = nz; p.a = a + p.off[2]
+      p.body.group.position.set(p.x, 0, p.z); p.body.group.rotation.y = p.a
+      const baby = p.who === 'b'
+      const wob = baby ? Math.sin(p.bob * 9) * 0.014 : Math.sin(p.bob * 4.4) * 0.022
+      p.cam.position.set(p.x + Math.sin(p.a) * p.lead, p.eye + wob, p.z + Math.cos(p.a) * p.lead)
+      p.cam.rotation.set(p.pitch, p.a + Math.PI, baby ? Math.sin(p.bob * 4.5) * 0.02 : 0)
+    }
+    people.forEach((p, i) => {
+      const x = i ? w - half : 0
+      p.cam.aspect = half / h; p.cam.updateProjectionMatrix()
+      renderer.setViewport(x, 0, half, h); renderer.setScissor(x, 0, half, h)
+      if (plain) return renderer.render(scene, p.cam)
+      p.composer ||= makeComposer(p.cam)
+      if (p.cw !== half || p.ch !== h) { p.composer.setPixelRatio(renderer.getPixelRatio()); p.composer.setSize(half, h); p.cw = half; p.ch = h }
+      p.composer.render(dt)
+    })
+    mark(marks[0], people[0], people[1], 0, half, h)
+    mark(marks[1], people[1], people[0], w - half, half, h)
+    people.forEach((p, i) => (where[i].textContent = roomAt(p.x, p.z)))
+  }
+  requestAnimationFrame(frame)
+
+  return {
+    // The Worker's answer: for each player x, z, heading, the push still
+    // held and the seconds it has left.
+    hear(poses) {
+      people.forEach((p, i) => {
+        const first = !p.said
+        const [sx, sz, sa] = first ? [] : predicted(p)
+        p.said = poses[i]; p.heard = performance.now()
+        const [x, z, a] = poses[i]
+        // A new round, or a first answer, places the player at once.
+        if (first || Math.hypot(x - sx, z - sz) > 1.5) { p.off = [0, 0, 0]; p.x = x; p.z = z; return }
+        p.off = [sx + p.off[0] - x, sz + p.off[1] - z, turn(a, sa + p.off[2])]
+      })
+    }
+  }
+}

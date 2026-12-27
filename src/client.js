@@ -1,6 +1,6 @@
 import qr from 'qrcode-generator'
-import { draw, person } from './art.js'
-import { directions } from './map.js'
+import { person } from './art.js'
+import { version } from './version.js'
 
 const $ = s => document.querySelector(s)
 const params = new URLSearchParams(location.search)
@@ -10,55 +10,58 @@ const tv =
     !matchMedia('(max-width: 720px), (pointer: coarse) and (max-width: 1000px)')
       .matches)
 const status = $('#status')
-const pace = 225
+// A held push goes out again this often, and a changing one no faster than
+// the gap. The Worker stops a player whose phone goes quiet.
+const beat = 250,
+  gap = 120
 let socket,
-  repeat,
   timer,
   retry,
   last,
-  store,
-  heading,
-  moved = 0,
+  scene,
+  beating,
+  sent = 0,
+  push = [0, 0],
+  told = '0 0',
   won = false
 const send = data => {
   if (socket?.readyState === WebSocket.OPEN) socket.send(data)
 }
-// One heading moves at one pace, whether it comes from the stick, a button
-// or a key. A button or key steps at once, so no tap is lost. A dragged stick
-// waits out the pace since the last step, so wiggling it is no faster than holding it.
-function steer(dir, tap) {
-  if (dir === heading) return
-  heading = dir
-  clearInterval(repeat)
-  if (!dir || won) return
-  const go = () => {
-    moved = Date.now()
-    send(heading)
-  }
-  const wait = tap ? 0 : moved + pace - Date.now()
-  const start = () => {
-    go()
-    repeat = setInterval(go, pace)
-  }
-  if (wait > 0) repeat = setTimeout(start, wait)
-  else start()
+// Tell the Worker the push now held: turn and forward, each from -1 to 1.
+function tell() {
+  clearTimeout(beating)
+  const now = Date.now(),
+    text = push.map(n => Math.round(n * 100) / 100).join(' ')
+  const still = text === '0 0'
+  if (still && told === text) return
+  // Stopping goes out at once. Everything else waits out the gap.
+  const wait = still ? 0 : sent + (text === told ? beat : gap) - now
+  if (wait > 0) return (beating = setTimeout(tell, wait))
+  sent = now
+  told = text
+  send('m ' + text)
+  if (!still) beating = setTimeout(tell, beat)
+}
+// One push at a time, whether it comes from the stick, a button or a key.
+// Left and right turn. Up walks forward and down backs away.
+function steer(turn = 0, forward = 0) {
+  push = won ? [0, 0] : [turn, forward]
+  tell()
 }
 function stop() {
   steer()
   $('#stick').style.cssText = ''
 }
-function render({ a, b, online, role, round, w, maze }) {
-  if (maze) store = { w, cells: maze }
+const pads = { up: [0, 1], down: [0, -1], left: [1, 0], right: [-1, 0] }
+function render({ p, online, role, round, won: found }) {
   if (tv) {
-    const players = [a, b]
-    if (last !== players.join() + round && store) {
-      document.querySelectorAll('section canvas').forEach((canvas, i) => {
-        draw(canvas, players, i, store)
-        canvas.dataset.round = round
-      })
-      Object.assign($('#tv').dataset, { w: store.w, maze: store.cells })
-      last = players.join() + round
-    }
+    scene?.hear(p)
+    // The Worker's last answer, for anyone reading the page.
+    Object.assign($('#tv').dataset, {
+      a: p[0].slice(0, 3).join(),
+      b: p[1].slice(0, 3).join(),
+      round
+    })
     const ready = online.every(Boolean)
     $('#ticket').hidden = ready
     $('#goal').hidden = !ready
@@ -73,7 +76,7 @@ function render({ a, b, online, role, round, w, maze }) {
     $('#controls h2').textContent = baby ? 'You’re Baby' : 'You’re Parent'
     $('#controls').style.setProperty(
       '--accent',
-      baby ? 'var(--pink)' : 'var(--mint)'
+      baby ? 'var(--moss)' : 'var(--clay)'
     )
     const c = $('#controls canvas').getContext('2d')
     c.setTransform(1, 0, 0, 1, 65, 65)
@@ -82,8 +85,8 @@ function render({ a, b, online, role, round, w, maze }) {
     last = role
   }
   // Everyone stays connected after a win, so Play again reaches all three.
-  if (won !== (a === b)) {
-    won = a === b
+  if (won !== found) {
+    won = found
     $('#win').hidden = !won
     stop()
     // A thumb still on the stick must not start the next round by accident.
@@ -154,6 +157,7 @@ function connect(code) {
 }
 async function host() {
   $('#tv').hidden = false
+  document.body.classList.add('tv')
   let code = params.get('tv')
   if (!/^\d{6}$/.test(code)) {
     try {
@@ -168,6 +172,31 @@ async function host() {
     }
   }
   $('#code').textContent = code
+  // The 3D store loads beside the room, so phones can join while it does.
+  if (!scene) {
+    const fresh = '?v=' + version
+    import('/showroom.js' + fresh)
+      .then(({ open }) =>
+        open({
+          canvas: $('#view'),
+          pack: '/kit.pack' + fresh,
+          where: [...document.querySelectorAll('.where')],
+          marks: [...document.querySelectorAll('.mark')],
+          progress: (n, of) =>
+            ($('#load').textContent =
+              n < of ? `Unpacking furniture… ${n} of ${of}` : '')
+        })
+      )
+      .then(opened => {
+        scene = opened
+        last = null
+        send('sync')
+      })
+      .catch(error => {
+        console.error(error)
+        $('#load').textContent = 'This browser could not draw the store. Try the classic store.'
+      })
+  }
   const image = qr(0, 'M')
   image.addData(location.origin + '/?join=' + code)
   image.make()
@@ -195,18 +224,10 @@ else {
       reach = Math.min(1, size) / (size || 1)
     stick.style.setProperty('--x', x * reach)
     stick.style.setProperty('--y', y * reach)
-    // The longer axis wins. A small dead zone keeps a resting thumb still.
-    steer(
-      size < 0.22
-        ? undefined
-        : Math.abs(x) > Math.abs(y)
-        ? x > 0
-          ? 'right'
-          : 'left'
-        : y > 0
-        ? 'down'
-        : 'up'
-    )
+    // A small dead zone keeps a resting thumb still. Past it, how far the
+    // thumb is from the middle sets how fast.
+    if (size < 0.22) steer()
+    else steer(-x * reach, -y * reach)
   }
   stick.onpointerdown = e => {
     stick.setPointerCapture(e.pointerId)
@@ -218,25 +239,30 @@ else {
   stick.onlostpointercapture = stick.onpointercancel = stick.onpointerup = stop
   stick.oncontextmenu = e => e.preventDefault()
   for (const button of document.querySelectorAll('#pad button')) {
+    const way = pads[button.ariaLabel]
     button.onpointerdown = e => {
       button.setPointerCapture(e.pointerId)
-      steer(button.ariaLabel, true)
+      steer(...way)
     }
     button.onlostpointercapture = button.onpointercancel = button.onpointerup = stop
-    // A screen reader or the Enter key clicks without a pointer.
+    // A screen reader or the Enter key clicks without a pointer: one short step.
     button.onclick = e => {
-      if (!e.detail) send(button.ariaLabel)
+      if (e.detail) return
+      steer(...way)
+      setTimeout(stop, 300)
     }
     button.oncontextmenu = e => e.preventDefault()
   }
-  const arrow = e => directions.find(dir => e.key.toLowerCase() === 'arrow' + dir)
+  const arrow = e => pads[e.key.toLowerCase().replace('arrow', '')]
+  let key
   window.onkeydown = e => {
     if (!arrow(e) || $('#controls').hidden) return
     e.preventDefault()
-    steer(arrow(e), true)
+    key = e.key
+    steer(...arrow(e))
   }
   window.onkeyup = e => {
-    if (arrow(e) === heading) stop()
+    if (e.key === key) stop()
   }
   window.onblur = window.onpagehide = document.onvisibilitychange = stop
 }
