@@ -17,7 +17,8 @@ const tidy = (n, places) => Math.round(n * 10 ** places) / 10 ** places
 
 // Where a body ends up after holding one push for some seconds. turn and
 // forward run from -1 to 1. Heading 0 faces +z and a left turn adds to it.
-export function advance(colliders, body, [x, z, heading], turn, forward, seconds) {
+// through, when given, hears every place the body passes on the way.
+export function advance(colliders, body, [x, z, heading], turn, forward, seconds, through) {
   const speed = forward * body.speed * (forward < 0 ? 0.6 : 1)
   for (let left = seconds; left > 1e-6 && (turn || speed); left -= 0.02) {
     const dt = Math.min(0.02, left)
@@ -31,6 +32,7 @@ export function advance(colliders, body, [x, z, heading], turn, forward, seconds
     )
     // Wedged between two things: stay put.
     if (!blocked(colliders, body, nx, nz)) [x, z] = [nx, nz]
+    through?.(x, z)
   }
   // Keep the heading within half a turn either way.
   if (Math.abs(heading) > 3.1416) heading = Math.atan2(Math.sin(heading), Math.cos(heading))

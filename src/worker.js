@@ -2,6 +2,7 @@ import html from './index.html'
 import css from './style.css'
 import changelog from './changelog.html'
 import { advance, bodies, coast, reunited, starts } from './showroom/sim.js'
+import { bill, bumped } from './showroom/breakables.js'
 import classic from './classic/worker.js'
 import pack from 'kit:pack'
 import colliders from 'kit:colliders'
@@ -33,7 +34,9 @@ const added = [
   'host TEXT',
   'ap TEXT',
   'bp TEXT',
-  'won INTEGER DEFAULT 0'
+  'won INTEGER DEFAULT 0',
+  // What the baby has knocked over this round: a JSON list of ids.
+  'broke TEXT'
 ]
 const placed = (code, round, now) =>
   starts(code, round).map(pose => JSON.stringify([...pose, 0, 0, now]))
@@ -45,7 +48,7 @@ const upgrade = db =>
         added.join(', ') +
         ')'
     )
-    const check = () => db.prepare('SELECT maze, w, round, host, ap, bp, won FROM games').first()
+    const check = () => db.prepare('SELECT maze, w, round, host, ap, bp, won, broke FROM games').first()
     try {
       await check()
     } catch {
@@ -163,7 +166,7 @@ function connect(db, code) {
         // only knows the room code cannot reset it.
         await db
           .prepare(
-            `UPDATE games SET ap=?, bp=?, won=0, round=COALESCE(round,0)+1, expires=?
+            `UPDATE games SET ap=?, bp=?, won=0, broke=NULL, round=COALESCE(round,0)+1, expires=?
           WHERE code=? AND expires>? AND won=1 AND ${
             seat ? seat + 'key' : 'host'
           }=?`
@@ -185,11 +188,25 @@ function connect(db, code) {
       const held = { a: JSON.parse(row.ap), b: JSON.parse(row.bp) }
       const stand = {},
         left = {}
+      // Only the baby's own phone records a fall, as it reports each stretch
+      // of crawling, so nothing is missed and nothing is recorded twice.
+      const broke = JSON.parse(row.broke || '[]')
+      const fell = []
       for (const who of ['a', 'b']) {
         const [x, z, heading, turn, forward, since] = held[who]
         const moving = !row.won && (turn || forward)
         const seconds = moving ? Math.min((now - since) / 1000, coast) : 0
-        stand[who] = advance(colliders, bodies[who], [x, z, heading], turn, forward, seconds)
+        stand[who] = advance(
+          colliders,
+          bodies[who],
+          [x, z, heading],
+          turn,
+          forward,
+          seconds,
+          who === 'b' && seat === 'b'
+            ? (x, z) => fell.push(...bumped(x, z, [...broke, ...fell]))
+            : undefined
+        )
         left[who] = moving ? coast - seconds : 0
       }
       const push = /^m (-?[01](?:\.\d\d?)?) (-?[01](?:\.\d\d?)?)$/.exec(data)
@@ -212,6 +229,16 @@ function connect(db, code) {
           for (const who of ['a', 'b']) held[who] = [...stand[who], 0, 0, now]
           left.a = left.b = 0
         }
+      }
+      if (fell.length) {
+        // Its own write, so a fall never waits on a move or on the reunion.
+        broke.push(...fell)
+        await db
+          .prepare(
+            `UPDATE games SET broke=? WHERE code=? AND bkey=? AND COALESCE(round,0)=?`
+          )
+          .bind(JSON.stringify(broke), code, key, round)
+          .run()
       }
       if (seat) {
         if (push && !won) {
@@ -249,7 +276,10 @@ function connect(db, code) {
         ]),
         online: [row.atime, row.btime].map(t => now - t < lease),
         round,
-        won
+        won,
+        // What has fallen this round, and the bill for it in dollars.
+        broke,
+        cost: bill(broke)
       })
     } catch {
       ws.close(1011, 'Retry')

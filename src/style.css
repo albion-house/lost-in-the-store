@@ -462,3 +462,40 @@ body.tv #win div {
 body.tv #win h2 {
   font-size: 5vmin;
 }
+/* The bill for what the baby knocked over: one total for everyone. */
+#damage {
+  position: fixed;
+  z-index: 2;
+  left: 50%;
+  bottom: 0.5rem;
+  transform: translateX(-50%);
+  text-align: center;
+  white-space: nowrap;
+  font-size: max(0.875rem, 1.9vh);
+  color: #f7f0e4;
+  background: #1a1512d9;
+  border-radius: 1.2em;
+  padding: 0.3em 0.9em;
+}
+#bill {
+  color: #e6b8a0;
+}
+#fell {
+  display: block;
+  font-weight: 500;
+}
+#fell:empty {
+  display: none;
+}
+#tab {
+  display: block;
+}
+#tab:empty {
+  display: none;
+}
+body.tv #damage {
+  top: 17vh;
+  bottom: auto;
+  font-size: clamp(1.1rem, 3.2vh, 2.6rem);
+  border: 0.3vh solid #e6b8a0;
+}

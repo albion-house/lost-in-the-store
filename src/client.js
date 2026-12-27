@@ -1,6 +1,7 @@
 import qr from 'qrcode-generator'
 import { person } from './art.js'
 import { version } from './version.js'
+import { breakables } from './showroom/breakables.js'
 
 const $ = s => document.querySelector(s)
 const params = new URLSearchParams(location.search)
@@ -60,15 +61,31 @@ function stop() {
   $('#stick').style.cssText = ''
 }
 const pads = { up: [0, 1], down: [0, -1], left: [1, 0], right: [-1, 0] }
-function render({ p, online, role, round, won: found }) {
+// What has fallen, as last heard, so each new fall is announced once.
+let fallen, hush
+function damage(broke, cost) {
+  $('#damage').hidden = !cost
+  $('#bill').textContent = '$' + cost
+  $('#tab').textContent = cost ? 'Damage: $' + cost : ''
+  const fresh = fallen ? broke.filter(id => !fallen.includes(id)) : []
+  fallen = broke
+  if (!fresh.length) return
+  const { name, price } = breakables.find(b => b.id === fresh.at(-1))
+  $('#fell').textContent = `${name} +$${price}`
+  clearTimeout(hush)
+  hush = setTimeout(() => ($('#fell').textContent = ''), 3500)
+}
+function render({ p, online, role, round, won: found, broke, cost }) {
+  damage(broke, cost)
   if (tv) {
-    scene?.hear(p, found)
+    scene?.hear(p, found, broke)
     // One shared picture while they hug, and two again for the next round.
     document.body.classList.toggle('found', found)
     // The Worker's last answer, for anyone reading the page.
     Object.assign($('#tv').dataset, {
       a: p[0].slice(0, 3).join(),
       b: p[1].slice(0, 3).join(),
+      broke: broke.join(' '),
       round
     })
     const ready = online.every(Boolean)
