@@ -1,0 +1,869 @@
+// The baby for Find the Baby: a code-built, rigged character with procedural
+// and hand-keyed animation. 1 unit = 1 m, y up, origin on the floor, faces +z.
+//
+//   const baby = createBaby(THREE, { bounds: { center, radius }, onState });
+//   scene.add(baby.group);
+//   baby.lookTarget.copy(camera.position);   // who the baby looks at and flees from
+//   baby.update(dt);
+//   baby.play('giggle');                     // crawl sit stand hug giggle startle escape
+
+export const CLIPS = ['crawl', 'sit', 'stand', 'hug', 'giggle', 'startle', 'escape'];
+
+export function createBaby(THREE, opts = {}) {
+  const D = Math.PI / 180;
+  const V3 = THREE.Vector3;
+  const Q = THREE.Quaternion;
+  const bounds = opts.bounds || { center: new V3(), radius: 2.2 };
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const sat = (x) => Math.min(1, Math.max(0, x));
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const smooth = (x) => x * x * (3 - 2 * x);
+  const frac = (x) => x - Math.floor(x);
+  const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  const EASE = {
+    lin: (u) => u,
+    io: smooth,
+    in: (u) => u * u,
+    out: (u) => 1 - (1 - u) * (1 - u),
+    back: (u) => 1 + 2.2 * Math.pow(u - 1, 3) + 1.2 * Math.pow(u - 1, 2),
+  };
+
+  // ---------- materials ----------
+  const skin = new THREE.MeshPhysicalMaterial({
+    color: 0xe9b392, roughness: 0.55, sheen: 0.7, sheenRoughness: 0.45, sheenColor: 0xff8f7a,
+  });
+  const diaperMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf7f6f2, roughness: 0.92, sheen: 0.5, sheenRoughness: 0.8, sheenColor: 0xffffff,
+  });
+  const tabMat = new THREE.MeshStandardMaterial({ color: 0x7fb7d9, roughness: 0.7 });
+  const hairMat = new THREE.MeshPhysicalMaterial({ color: 0x6b4226, roughness: 0.6, sheen: 0.6, sheenColor: 0xc98a52 });
+  const eyeWhite = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.15, clearcoat: 1 });
+  const pupilMat = new THREE.MeshPhysicalMaterial({ color: 0x2a1a12, roughness: 0.1, clearcoat: 1 });
+  const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const mouthMat = new THREE.MeshStandardMaterial({ color: 0x7a2630, roughness: 0.6 });
+  const tongueMat = new THREE.MeshStandardMaterial({ color: 0xf08a8f, roughness: 0.5 });
+  const lipMat = new THREE.MeshStandardMaterial({ color: 0xb8604f, roughness: 0.6 });
+  const blushMat = new THREE.MeshStandardMaterial({ color: 0xff7f7f, roughness: 0.8, transparent: true, opacity: 0.42, depthWrite: false });
+  const browMat = new THREE.MeshStandardMaterial({ color: 0x7a4e30, roughness: 0.7 });
+
+  // ---------- geometry helpers ----------
+  function ball(r, mat, sx = 1, sy = 1, sz = 1) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 40, 28), mat);
+    m.scale.set(sx, sy, sz);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    return m;
+  }
+  // A rounded limb from the joint (y = 0) down to y = -len, radius r0 to r1.
+  function taper(r0, r1, len, mat) {
+    const pts = [];
+    for (let i = 0; i <= 10; i++) {
+      const a = (-90 + i * 9) * D;
+      pts.push(new THREE.Vector2(Math.max(1e-4, r1 * Math.cos(a)), -len + r1 * Math.sin(a)));
+    }
+    for (let i = 0; i <= 10; i++) {
+      const a = i * 9 * D;
+      pts.push(new THREE.Vector2(Math.max(1e-4, r0 * Math.cos(a)), r0 * Math.sin(a)));
+    }
+    const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 28), mat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    return m;
+  }
+  function at(mesh, parent, x, y, z) {
+    mesh.position.set(x, y, z);
+    parent.add(mesh);
+    return mesh;
+  }
+
+  // ---------- skeleton ----------
+  const J = {};
+  function joint(name, parent, x, y, z) {
+    const o = new THREE.Group();
+    o.name = name;
+    o.position.set(x, y, z);
+    parent.add(o);
+    J[name] = o;
+    return o;
+  }
+  const group = new THREE.Group();
+  group.name = 'baby';
+  const body = joint('body', group, 0, 0, 0);
+  joint('hips', body, 0, 0.26, 0);
+  joint('spine', J.hips, 0, 0.03, 0);
+  joint('chest', J.spine, 0, 0.11, 0);
+  joint('neck', J.chest, 0, 0.085, 0);
+  joint('head', J.neck, 0, 0.025, 0);
+  const UA = 0.09, FA = 0.085, TH = 0.11, SH = 0.1, KNEE_R = 0.045;
+  for (const [S, s] of [['L', 1], ['R', -1]]) {
+    joint('arm' + S, J.chest, s * 0.092, 0.045, 0);
+    joint('fore' + S, J['arm' + S], 0, -UA, 0);
+    joint('hand' + S, J['fore' + S], 0, -FA, 0);
+    joint('leg' + S, J.hips, s * 0.062, -0.02, 0);
+    joint('shin' + S, J['leg' + S], 0, -TH, 0);
+    joint('foot' + S, J['shin' + S], 0, -SH, 0);
+  }
+  const NAMES = ['hips', 'spine', 'chest', 'neck', 'head',
+    'armL', 'foreL', 'handL', 'armR', 'foreR', 'handR',
+    'legL', 'shinL', 'footL', 'legR', 'shinR', 'footR'];
+
+  // ---------- body meshes ----------
+  // diaper
+  at(ball(0.118, diaperMat, 1.1, 0.9, 1.08), J.hips, 0, -0.004, -0.006);
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.013, 14, 40), diaperMat);
+  band.rotation.x = Math.PI / 2;
+  band.scale.set(1.08, 1, 0.9);
+  band.castShadow = true;
+  at(band, J.hips, 0, 0.062, 0.002);
+  for (const s of [1, -1]) {
+    const tab = ball(0.024, tabMat, 1.35, 0.6, 0.4);
+    tab.rotation.y = s * 0.55;
+    at(tab, J.hips, s * 0.062, 0.057, 0.094);
+  }
+  // belly, chest, neck
+  at(ball(0.106, skin, 1.0, 1.02, 0.98), J.spine, 0, 0.045, 0.012);
+  at(ball(0.0055, lipMat, 1, 1, 0.5), J.spine, 0, 0.052, 0.1155);
+  const chestMesh = at(ball(0.097, skin, 1.06, 0.9, 0.9), J.chest, 0, 0.012, 0.004);
+  at(taper(0.045, 0.05, 0.05, skin), J.neck, 0, 0.04, 0);
+  // limbs
+  for (const [S, s] of [['L', 1], ['R', -1]]) {
+    at(taper(0.042, 0.035, UA, skin), J['arm' + S], 0, 0, 0);
+    at(taper(0.037, 0.03, FA, skin), J['fore' + S], 0, 0, 0);
+    const hand = new THREE.Group();
+    at(ball(0.035, skin, 1.0, 1.08, 0.78), hand, 0, -0.022, 0);
+    at(ball(0.014, skin), hand, -s * 0.004, -0.012, 0.03);
+    J['hand' + S].add(hand);
+    J['hand' + S].userData.mesh = hand;
+    at(taper(0.058, 0.046, TH, skin), J['leg' + S], 0, 0, 0);
+    at(taper(0.047, 0.035, SH, skin), J['shin' + S], 0, 0, 0);
+    at(ball(0.036, skin, 0.95, 0.72, 1.5), J['foot' + S], 0, -0.004, 0.024);
+    for (let i = 0; i < 4; i++) {
+      at(ball(0.0105 - i * 0.001, skin), J['foot' + S], s * (-0.02 + i * 0.0135), -0.004, 0.073 - Math.abs(i - 1) * 0.004);
+    }
+  }
+  // head
+  const head = new THREE.Group();
+  head.position.set(0, 0.1, 0);
+  J.head.add(head);
+  at(ball(0.118, skin, 1.0, 0.97, 1.0), head, 0, 0, 0);
+  for (const s of [1, -1]) {
+    at(ball(0.058, skin, 1, 0.95, 0.95), head, s * 0.064, -0.046, 0.034);     // cheeks
+    at(ball(0.027, skin, 0.5, 1, 0.8), head, s * 0.116, -0.008, -0.004);     // ears
+    const bl = ball(0.021, blushMat, 1, 0.72, 0.3);
+    bl.castShadow = false;
+    bl.rotation.y = s * 0.6;
+    at(bl, head, s * 0.083, -0.04, 0.083);
+  }
+  at(ball(0.014, skin, 1.1, 0.9, 1), head, 0, -0.018, 0.118);                // nose
+  const eyes = [];
+  const brows = [];
+  for (const s of [1, -1]) {
+    const eye = new THREE.Group();
+    eye.position.set(s * 0.046, 0.006, 0.099);
+    eye.rotation.y = s * 0.2;
+    head.add(eye);
+    const w = at(ball(0.0285, eyeWhite, 1, 1.08, 0.55), eye, 0, 0, 0);
+    w.castShadow = false;
+    const pupil = new THREE.Group();
+    eye.add(pupil);
+    const p = at(ball(0.0185, pupilMat, 1, 1.05, 0.5), pupil, 0, -0.001, 0.0095);
+    p.castShadow = false;
+    const g = at(new THREE.Mesh(new THREE.SphereGeometry(0.0052, 12, 10), glintMat), pupil, 0.006, 0.007, 0.0185);
+    g.castShadow = false;
+    eyes.push({ eye, pupil });
+    const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.0042, 0.024, 6, 12), browMat);
+    brow.rotation.z = Math.PI / 2 - s * 0.16;
+    brow.position.set(s * 0.047, 0.052, 0.104);
+    brow.userData = { y: 0.052, rz: brow.rotation.z, s };
+    head.add(brow);
+    brows.push(brow);
+  }
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0036, 10, 24, Math.PI), lipMat);
+  smile.rotation.z = Math.PI;
+  smile.position.set(0, -0.044, 0.109);
+  smile.rotation.x = 0.35;
+  head.add(smile);
+  const mouth = new THREE.Group();
+  mouth.position.set(0, -0.056, 0.104);
+  mouth.rotation.x = 0.4;
+  head.add(mouth);
+  const mouthIn = at(ball(0.022, mouthMat, 1, 1, 0.45), mouth, 0, 0, 0);
+  mouthIn.castShadow = false;
+  const tongue = at(ball(0.013, tongueMat, 1.1, 0.6, 0.5), mouth, 0, -0.009, 0.006);
+  tongue.castShadow = false;
+  // one curl of hair on top, a springy chain
+  const tuft = [];
+  let tp = head;
+  const tuftR = [0.02, 0.017, 0.014, 0.011, 0.008];
+  for (let i = 0; i < tuftR.length; i++) {
+    const j = new THREE.Group();
+    j.position.set(0, i === 0 ? 0.108 : 0.017, i === 0 ? 0.012 : 0);
+    tp.add(j);
+    at(ball(tuftR[i], hairMat, 1, 1.15, 1), j, 0, 0.006, 0);
+    tuft.push(j);
+    tp = j;
+  }
+
+  // ---------- poses ----------
+  const _e = new THREE.Euler(0, 0, 0, 'YXZ');
+  const _q = new Q();
+  const qe = (x, y, z, out = new Q()) => out.setFromEuler(_e.set(x * D, y * D, z * D, 'YXZ'));
+  function newPose() {
+    const rot = {};
+    for (const n of NAMES) rot[n] = new Q();
+    return { rot, pos: new V3() };
+  }
+  // P({ hips:[x,y,z], arm:[...] (both sides, mirrored), armL:[...], pos:[x,y,z] }) in degrees.
+  function P(def) {
+    const p = newPose();
+    for (const k in def) {
+      const v = def[k];
+      if (k === 'pos') p.pos.fromArray(v);
+      else if (p.rot[k]) qe(v[0], v[1], v[2], p.rot[k]);
+      else {
+        qe(v[0], v[1], v[2], p.rot[k + 'L']);
+        qe(v[0], -v[1], -v[2], p.rot[k + 'R']);
+      }
+    }
+    return p;
+  }
+  function copyPose(o, a) {
+    for (const n of NAMES) o.rot[n].copy(a.rot[n]);
+    o.pos.copy(a.pos);
+    return o;
+  }
+  function lerpPose(o, a, b, u) {
+    for (const n of NAMES) o.rot[n].slerpQuaternions(a.rot[n], b.rot[n], u);
+    o.pos.lerpVectors(a.pos, b.pos, u);
+    return o;
+  }
+  const add = (p, n, x, y, z) => p.rot[n].multiply(qe(x, y, z, _q));
+  const addS = (p, n, x, y, z) => { add(p, n + 'L', x, y, z); add(p, n + 'R', x, -y, -z); };
+  function evalSeq(keys, t, out) {
+    if (t <= keys[0].t) return copyPose(out, keys[0].p);
+    for (let i = 1; i < keys.length; i++) {
+      if (t <= keys[i].t) {
+        const a = keys[i - 1], b = keys[i];
+        return lerpPose(out, a.p, b.p, EASE[b.e || 'io']((t - a.t) / (b.t - a.t)));
+      }
+    }
+    return copyPose(out, keys[keys.length - 1].p);
+  }
+
+  const SIT = P({
+    pos: [0, 0.1, -0.03], hips: [-4, 0, 0], spine: [12, 0, 0], chest: [8, 0, 0], neck: [-8, 0, 0], head: [-6, 0, 0],
+    arm: [-28, 0, 16], fore: [-58, 0, 0], hand: [-10, 0, 0],
+    leg: [-96, 36, 0], shin: [34, 0, 0], foot: [0, 0, 0],
+  });
+  const LEAN = P({
+    pos: [0, 0.1, 0], hips: [38, 0, 0], spine: [18, 0, 0], chest: [10, 0, 0], neck: [-28, 0, 0], head: [-22, 0, 0],
+    arm: [-76, 0, 8], fore: [-8, 0, 0], hand: [-60, 0, 0],
+    leg: [-126, 40, 0], shin: [62, 0, 0], foot: [0, 0, 0],
+  });
+  const BEAR = P({
+    pos: [0, 0.212, 0.02], hips: [100, 0, 0], spine: [8, 0, 0], chest: [5, 0, 0], neck: [-42, 0, 0], head: [-30, 0, 0],
+    arm: [-104, 0, 6], fore: [-32, 0, 0], hand: [-55, 0, 0],
+    leg: [-125, 14, 0], shin: [45, 0, 0], foot: [-20, 0, 0],
+  });
+  const HALF = P({
+    pos: [0, 0.236, 0.03], hips: [48, 0, 0], spine: [6, 0, 0], chest: [4, 0, 0], neck: [-30, 0, 0], head: [-22, 0, 0],
+    arm: [-52, 0, 26], fore: [-25, 0, 0], hand: [0, 0, 0],
+    leg: [-70, 10, 5], shin: [42, 0, 0], foot: [-20, 0, 0],
+  });
+  const UP = P({
+    pos: [0, 0.252, 0.03], hips: [-6, 0, 0], spine: [3, 0, 0], chest: [2, 0, 0], neck: [0, 0, 0], head: [-4, 0, 0],
+    arm: [-18, 0, 64], fore: [-28, 0, 0], hand: [0, 0, 0],
+    leg: [-8, 6, 10], shin: [22, 0, 0], foot: [-8, 0, 0],
+  });
+  const TIP = P({
+    pos: [0, 0.243, 0], hips: [-24, 0, 0], spine: [-6, 0, 0], chest: [0, 0, 0], neck: [10, 0, 0], head: [14, 0, 0],
+    arm: [-125, 0, 48], fore: [-18, 0, 0], hand: [0, 0, 0],
+    leg: [2, 4, 9], shin: [10, 0, 0], foot: [14, 0, 0],
+  });
+  const PLOP = P({
+    pos: [0, 0.086, -0.05], hips: [-14, 0, 0], spine: [18, 0, 0], chest: [10, 0, 0], neck: [-4, 0, 0], head: [0, 0, 0],
+    arm: [-62, 0, 62], fore: [-40, 0, 0], hand: [0, 0, 0],
+    leg: [-122, 30, 0], shin: [16, 0, 0], foot: [0, 0, 0],
+  });
+  const STAND_KEYS = [
+    { t: 0, p: SIT }, { t: 0.6, p: LEAN }, { t: 1.3, p: BEAR }, { t: 1.75, p: BEAR },
+    { t: 2.45, p: HALF }, { t: 3.05, p: UP, e: 'back' }, { t: 5.1, p: UP },
+    { t: 5.5, p: TIP, e: 'in' }, { t: 5.8, p: PLOP, e: 'in' }, { t: 6.3, p: SIT, e: 'out' },
+  ];
+  const HUG_CRUNCH = P({
+    pos: [0, 0.094, -0.03], hips: [4, 0, 0], spine: [20, 0, 0], chest: [12, 0, 0], neck: [-18, 0, 0], head: [-12, 0, 0],
+    arm: [-40, 0, 6], fore: [-95, 0, 0], hand: [0, 0, 0],
+    leg: [-96, 36, 0], shin: [38, 0, 0], foot: [0, 0, 0],
+  });
+  const HUG = P({
+    pos: [0, 0.1, -0.03], hips: [-10, 0, 0], spine: [4, 0, 0], chest: [0, 0, 0], neck: [-14, 0, 0], head: [-10, 0, 0],
+    arm: [-150, 0, 40], fore: [-14, 0, 0], hand: [0, 0, 0],
+    leg: [-94, 40, 0], shin: [30, 0, 0], foot: [0, 0, 0],
+  });
+  const HUG_KEYS = [{ t: 0, p: SIT }, { t: 0.28, p: HUG_CRUNCH }, { t: 0.62, p: HUG, e: 'back' }];
+  const CLAP = P({
+    pos: [0, 0.1, -0.03], hips: [-2, 0, 0], spine: [10, 0, 0], chest: [6, 0, 0], neck: [-10, 0, 0], head: [-8, 0, 0],
+    arm: [-58, 0, 20], fore: [-52, 0, 0], hand: [0, 0, 0],
+    leg: [-96, 36, 0], shin: [34, 0, 0], foot: [0, 0, 0],
+  });
+  const GIGGLE = P({
+    pos: [0, 0.1, -0.04], hips: [-24, 0, 0], spine: [6, 0, 0], chest: [2, 0, 0], neck: [-16, 0, 0], head: [-14, 0, 0],
+    arm: [-48, 0, 44], fore: [-98, 0, 0], hand: [0, 0, 0],
+    leg: [-104, 30, 0], shin: [40, 0, 0], foot: [0, 0, 0],
+  });
+  const STARTLED = P({
+    pos: [0, 0.12, -0.03], hips: [-16, 0, 0], spine: [-8, 0, 0], chest: [-6, 0, 0], neck: [-6, 0, 0], head: [-10, 0, 0],
+    arm: [-42, 0, 98], fore: [-30, 0, 0], hand: [0, 0, 0],
+    leg: [-76, 34, 0], shin: [58, 0, 0], foot: [-20, 0, 0],
+  });
+  const CRAWL = P({
+    pos: [0, 0.15, -0.11], hips: [80, 0, 0], spine: [2, 0, 0], chest: [0, 0, 0], neck: [-42, 0, 0], head: [-30, 0, 0],
+    arm: [-80, 0, 0], fore: [-10, 0, 0], hand: [-68, 0, 0],
+    leg: [-84, 0, 0], shin: [86, 0, 0], foot: [72, 0, 0],
+  });
+
+  // ---------- runtime state ----------
+  const T = newPose();            // target pose from the current state
+  const shown = newPose();        // pose on screen last frame
+  const off = newPose();          // inertial blend offset
+  let blendT = 1, blendDur = 0.45, switched = false, firstFrame = true;
+  let time = 0, st = 0;
+  let yaw = 0, speed = 0, phase = 0;
+  const look = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0, cam: 0 };
+  const face = { eye: 1, mouth: 0, brow: 0, tEye: 1, tMouth: 0, tBrow: 0, blink: 0, nextBlink: 2 };
+  const sq = { s: 0, v: 0 };
+  const tuftS = { ax: 0, az: 0, vx: 0, vz: 0 };
+  const ik = { on: false, lift: 0.03, half: 0.065 };
+  const lookTarget = new V3(0, 1.5, 3);
+  let wander = opts.wander !== false;
+  let hold = 'sit';
+  let cur = null;
+  let specials = [];
+  let lastKind = 'special';
+  const v1 = new V3(), v2 = new V3(), v3 = new V3(), v4 = new V3(), v5 = new V3();
+  const q1 = new Q(), q2 = new Q();
+  const IDENT = new Q();
+  const m4 = new THREE.Matrix4();
+  const headPrev = new V3();
+
+  const setFace = (eye, mouthOpen, brow) => { face.tEye = eye; face.tMouth = mouthOpen; face.tBrow = brow; };
+  const bump = (v) => { sq.v -= v; };
+
+  function toCenter() { return Math.atan2(bounds.center.x - group.position.x, bounds.center.z - group.position.z); }
+  function distCenter() { return Math.hypot(group.position.x - bounds.center.x, group.position.z - bounds.center.z); }
+  function steer(dt, want, rate) {
+    if (distCenter() > bounds.radius * 0.93) want = toCenter();
+    const d = wrap(want - yaw);
+    yaw += clamp(d, -rate * dt, rate * dt);
+    return d;
+  }
+  function camLook() {
+    v1.copy(lookTarget);
+    group.worldToLocal(v1);
+    J.head.getWorldPosition(v2);
+    group.worldToLocal(v2);
+    v1.sub(v2);
+    look.tYaw = clamp(Math.atan2(v1.x, v1.z) / D, -85, 85);
+    look.tPitch = clamp(-Math.atan2(v1.y - 0.08, Math.hypot(v1.x, v1.z)) / D, -50, 30);
+  }
+
+  // ---------- crawl gait ----------
+  const SW = 0.36;
+  const LIMB = { handL: 0, kneeR: 0.92, handR: 0.5, kneeL: 0.42 };
+  function limbZ(name, half) {
+    const p = frac(phase + LIMB[name]);
+    if (p < SW) {
+      const u = p / SW;
+      return { z: -half + 2 * half * smooth(u), lift: Math.sin(Math.PI * u) };
+    }
+    return { z: half - 2 * half * (p - SW) / (1 - SW), lift: 0 };
+  }
+  function crawlPose(mode, dt) {
+    const L = 0.2 + 0.12 * sat(speed / 1.1);
+    const half = Math.min(0.1, L * (1 - SW) / 2);
+    ik.on = true;
+    ik.half = half;
+    ik.lift = mode === 'calm' ? 0.03 : 0.055;
+    phase += speed * dt / L;
+    const kL = limbZ('kneeL', half), kR = limbZ('kneeR', half);
+    const go = sat(speed / 0.25);
+    const kz = 0.55;                                   // knees travel less than hands; the shin slides
+    const hL = Math.sqrt(TH * TH - Math.pow(kL.z * kz, 2));
+    const hR = Math.sqrt(TH * TH - Math.pow(kR.z * kz, 2));
+    const A = (mode === 'calm' ? 8 : mode === 'glee' ? 17 : 12) * go;
+    const sway = -A * (kL.z - kR.z) / (2 * half);
+    const roll = Math.atan((hL - hR) / 0.124) / D * 1.2;
+    copyPose(T, CRAWL);
+    T.pos.y = KNEE_R + (hL + hR) / 2 + (mode === 'glee' ? 0.01 * Math.abs(Math.sin(phase * Math.PI * 2)) : 0);
+    T.pos.x = -0.012 * go * Math.sin(phase * Math.PI * 2);
+    qe(80 - (mode === 'glee' ? 5 : 0), sway, 0, T.rot.hips);
+    add(T, 'hips', 0, roll, 0);
+    add(T, 'spine', 0, -roll * 0.5, sway * 0.6);
+    add(T, 'chest', 0, -roll * 0.6, sway * 0.7);
+    if (mode === 'glee') {
+      add(T, 'neck', -8, 0, 0);
+      add(T, 'head', -6, 0, 9 * Math.sin(phase * Math.PI * 2));
+    } else if (mode === 'scared') {
+      add(T, 'neck', 6, 0, 0);
+    }
+  }
+  function aim(bone, dir, hint) {
+    v4.copy(dir).negate();
+    v3.crossVectors(v4, hint).normalize();
+    v5.crossVectors(v3, v4);
+    m4.makeBasis(v3, v4, v5);
+    q1.setFromRotationMatrix(m4);
+    bone.parent.getWorldQuaternion(q2);
+    bone.quaternion.copy(q2.invert().multiply(q1));
+    bone.updateWorldMatrix(false, false);
+  }
+  const fwd = new V3(), down = new V3(0, -1, 0), tgt = new V3(), sPos = new V3(), pole = new V3(), elbow = new V3(), dir = new V3();
+  function solveCrawl() {
+    group.updateWorldMatrix(true, true);
+    group.getWorldQuaternion(q1);
+    fwd.set(0, 0, 1).applyQuaternion(q1);
+    const gq = q1.clone();
+    for (const [S, s] of [['L', 1], ['R', -1]]) {
+      // leg: thigh aims at the knee on the floor, shin trails behind
+      const k = limbZ('knee' + S, ik.half);
+      const leg = J['leg' + S], shin = J['shin' + S];
+      leg.getWorldPosition(sPos);
+      tgt.set(s * 0.07, KNEE_R + k.lift * 0.014, T.pos.z - 0.02 + k.z * 0.55);
+      group.localToWorld(tgt);
+      dir.subVectors(tgt, sPos).normalize();
+      aim(leg, dir, fwd);
+      dir.set(s * 0.12, -0.1 + k.lift * 0.3, -1).normalize().applyQuaternion(gq);
+      aim(shin, dir, down);
+      // arm: two-bone IK to the hand on the floor
+      const h = limbZ('hand' + S, ik.half);
+      const arm = J['arm' + S], fore = J['fore' + S];
+      arm.getWorldPosition(sPos);
+      tgt.set(s * 0.1, 0.034 + h.lift * ik.lift, 0.095 + h.z);
+      group.localToWorld(tgt);
+      dir.subVectors(tgt, sPos);
+      const dist = dir.length();
+      dir.divideScalar(dist);
+      const d = clamp(dist, 0.04, UA + FA - 0.002);
+      const cosA = clamp((UA * UA + d * d - FA * FA) / (2 * UA * d), -1, 1);
+      pole.set(s * 0.7, 0.1, -1).applyQuaternion(gq);
+      pole.addScaledVector(dir, -pole.dot(dir)).normalize();
+      elbow.copy(sPos).addScaledVector(dir, UA * cosA).addScaledVector(pole, UA * Math.sqrt(1 - cosA * cosA));
+      v1.subVectors(elbow, sPos).normalize();
+      aim(arm, v1, fwd);
+      v1.copy(sPos).addScaledVector(dir, d).sub(elbow).normalize();
+      aim(fore, v1, fwd);
+    }
+  }
+
+  // ---------- states ----------
+  function sitIdle(t) {
+    add(T, 'spine', 1.5 * Math.sin(t * 1.9), 0, 0);
+    addS(T, 'foot', 10 * Math.sin(t * 3.1), 0, 0);
+    add(T, 'chest', 0, look.yaw * 0.18, 0);
+    add(T, 'spine', 0, look.yaw * 0.1, 0);
+  }
+  const states = {
+    sit: {
+      label: 'Sitting, looking around',
+      enter(arg = {}) {
+        this.dur = arg.dur || rand(2.6, 4.2);
+        this.wary = !!arg.wary;
+        this.nextLook = 0.3;
+        this.pat = rand(1.2, 2.5);
+        if (lastFamily === 'crawl') this.bumpAt = 0.22;
+      },
+      update() {
+        copyPose(T, SIT);
+        if (this.bumpAt && st > this.bumpAt) { bump(1.6); this.bumpAt = 0; }
+        if (this.wary && st < 1.5) {
+          look.cam = 1;
+          setFace(1.3, 0.25, 0.8);
+        } else {
+          look.cam = 0;
+          setFace(1, 0, 0.1);
+          if (st > this.nextLook) {
+            look.tYaw = rand(-72, 72);
+            look.tPitch = rand(-22, 14);
+            this.nextLook = st + rand(0.7, 1.7);
+          }
+        }
+        const pt = st - this.pat;                       // pat the floor twice
+        if (pt > 0 && pt < 0.9) {
+          const w = Math.sin(Math.PI * pt / 0.9);
+          const beat = Math.max(0, Math.sin(pt * Math.PI * 2 / 0.45));
+          addS(T, 'arm', -22 * w * beat, 0, 0);
+          addS(T, 'fore', 28 * w * (1 - beat), 0, 0);
+          setFace(1, 0.4, 0.3);
+        }
+        sitIdle(st);
+        return st > this.dur;
+      },
+    },
+    crawl: {
+      label: 'Crawling',
+      family: 'crawl',
+      enter() {
+        this.dur = rand(4.5, 7.5);
+        this.pauseAt = rand(1.8, 3.2);
+        this.seed = rand(0, 10);
+        this.pick();
+      },
+      pick() {
+        for (let i = 0; i < 12; i++) {
+          const a = rand(0, Math.PI * 2), r = bounds.radius * 0.78 * Math.sqrt(Math.random());
+          this.wx = bounds.center.x + Math.sin(a) * r;
+          this.wz = bounds.center.z + Math.cos(a) * r;
+          if (Math.hypot(this.wx - group.position.x, this.wz - group.position.z) > 1.1) break;
+        }
+      },
+      update(dt) {
+        const dx = this.wx - group.position.x, dz = this.wz - group.position.z;
+        if (Math.hypot(dx, dz) < 0.25) this.pick();
+        const paused = st > this.pauseAt && st < this.pauseAt + 1.1;
+        const want = paused ? 0 : 0.36 * (0.8 + 0.42 * Math.sin(time * 1.3 + this.seed) + 0.2 * Math.sin(time * 3.1));
+        speed += (Math.max(0.12, want) * (paused ? 0 : 1) - speed) * (1 - Math.exp(-dt * 4));
+        const d = steer(dt, Math.atan2(dx, dz), 1.7 * sat(speed / 0.2));
+        crawlPose('calm', dt);
+        look.cam = 0;
+        if (paused) {
+          look.tYaw = 60 * Math.sin((st - this.pauseAt) * 5.2);
+          look.tPitch = -12;
+          setFace(1.15, 0.2, 0.6);
+        } else {
+          look.tYaw = clamp(d / D * 0.6, -40, 40) + 14 * Math.sin(time * 0.8 + this.seed);
+          look.tPitch = 4 * Math.sin(time * 1.1);
+          setFace(1, 0.12, 0.1);
+        }
+        return st > this.dur;
+      },
+    },
+    escape: {
+      label: 'Gleeful escape crawl',
+      family: 'crawl',
+      enter() {
+        this.dur = rand(5.5, 7.5);
+        this.dirSign = Math.random() < 0.5 ? 1 : -1;
+        this.lb = rand(1.2, 2);
+        bump(1.5);
+      },
+      update(dt) {
+        const a = Math.atan2(group.position.x - bounds.center.x, group.position.z - bounds.center.z) + this.dirSign * 1.0;
+        const r = bounds.radius * 0.7;
+        const wx = bounds.center.x + Math.sin(a) * r, wz = bounds.center.z + Math.cos(a) * r;
+        const ramp = sat(st / 0.5);
+        speed += ((1.05 + 0.18 * Math.sin(time * 2.3)) * ramp - speed) * (1 - Math.exp(-dt * 6));
+        let want = Math.atan2(wx - group.position.x, wz - group.position.z);
+        const tx = group.position.x - lookTarget.x, tz = group.position.z - lookTarget.z;
+        if (chased && Math.hypot(tx, tz) < 1.8) want += wrap(Math.atan2(tx, tz) - want) * 0.7;
+        steer(dt, want, 2.8);
+        crawlPose('glee', dt);
+        look.cam = 0;
+        const lb = st - this.lb;                        // look back over the shoulder, laughing
+        if (lb > 0 && lb < 0.9) {
+          look.tYaw = -this.dirSign * 100;
+          look.tPitch = -14;
+          add(T, 'chest', 0, 0, this.dirSign * 14 * Math.sin(Math.PI * lb / 0.9));
+          setFace(0.35, 1, 0.6);
+        } else {
+          if (lb >= 0.9) this.lb = st + rand(1.6, 2.6);
+          look.tYaw = 8 * Math.sin(time * 4);
+          look.tPitch = -10;
+          setFace(1.05, 0.85, 0.5);
+        }
+        return st > this.dur;
+      },
+    },
+    scoot: {
+      label: 'Startled scoot',
+      family: 'crawl',
+      enter() {
+        v1.copy(group.position).sub(lookTarget);
+        this.away = Math.atan2(v1.x, v1.z) + rand(-0.5, 0.5);
+        speed = 0;
+      },
+      update(dt) {
+        const churn = st < 0.28;
+        if (churn) phase += dt * 4.5;                   // limbs spin before the body goes
+        const want = churn ? 0.12 : Math.max(0.3, 1.45 * Math.exp(-(st - 0.28) * 1.15));
+        speed += (want - speed) * (1 - Math.exp(-dt * 10));
+        steer(dt, this.away, st < 0.5 ? 11 : 2);
+        crawlPose('scared', dt);
+        look.cam = 0;
+        look.tYaw = st > 1.2 ? 80 * Math.sign(wrap(Math.atan2(lookTarget.x - group.position.x, lookTarget.z - group.position.z) - yaw) || 1) : 0;
+        look.tPitch = st > 1.2 ? -10 : 6;
+        setFace(1.4, 0.3, 1);
+        return st > 1.9;
+      },
+    },
+    startle: {
+      label: 'Startled!',
+      enter() { blendDur = 0.09; bump(-2.5); tuftS.vx += 9; },
+      update() {
+        copyPose(T, STARTLED);
+        const u = sat(st / 0.36);
+        T.pos.y += 0.07 * Math.sin(Math.PI * u);
+        addS(T, 'arm', 0, 0, 14 * Math.sin(st * 60) * (1 - u));
+        look.cam = 1;
+        setFace(1.45, 0.35, 1);
+        face.eye = 1.45;
+        if (st > 0.36) { bump(3); setState('scoot'); }
+        return false;
+      },
+    },
+    stand: {
+      label: 'Standing up… and plop',
+      enter() { this.plopped = false; this.seed = rand(0, 10); },
+      update() {
+        evalSeq(STAND_KEYS, st, T);
+        look.cam = 0;
+        look.tYaw = 0;
+        look.tPitch = 0;
+        if (st < 1.3) setFace(1, 0.1, -0.3);                       // concentrating
+        else if (st < 2.45) {
+          setFace(0.9, 0.15, -0.5);
+          const w = sat((st - 1.3) / 0.3) * sat((2.45 - st) / 0.3); // bum wiggle in the bear pose
+          add(T, 'hips', 0, 9 * w * Math.sin(st * 9), 0);
+          T.pos.y += 0.008 * w * Math.sin(st * 9 + 1);
+        } else if (st < 5.1) {
+          const t = st - 3.05;
+          const w = sat((st - 2.7) / 0.5), grow = 1 + 1.3 * sat(t / 2.05);
+          const roll = w * grow * (4.2 * Math.sin(t * 5.2 + this.seed) + 2 * Math.sin(t * 8.3));
+          const pit = w * grow * (3.2 * Math.sin(t * 3.7 + 1) + 1.4 * Math.sin(t * 7.1));
+          add(T, 'hips', pit, 0, roll);
+          add(T, 'legL', -pit, 0, -roll); add(T, 'legR', -pit, 0, -roll);
+          add(T, 'spine', -pit * 0.5, 0, -roll * 0.7);
+          add(T, 'armL', 0, 0, -roll * 2.2 + 8 * Math.sin(t * 6)); add(T, 'armR', 0, 0, -roll * 2.2 - 8 * Math.sin(t * 6));
+          T.pos.x += roll * 0.0022;
+          T.pos.z += pit * 0.002;
+          look.cam = sat((st - 3.2) / 0.4);
+          setFace(1.2, st > 3.5 ? 0.8 : 0.3, 0.9);                 // so proud
+        } else if (st < 5.8) {
+          setFace(1.45, 0.4, 1);
+        } else {
+          if (!this.plopped) { this.plopped = true; bump(5.2); tuftS.vx -= 10; }
+          setFace(st < 6.5 ? 1.35 : 0.3, st < 6.5 ? 0.3 : 1, 0.7);
+          if (st > 6.5) {
+            T.pos.y += 0.005 * Math.abs(Math.sin(st * 22));
+            add(T, 'spine', 3 * Math.sin(st * 22), 0, 0);
+          }
+          sitIdle(st);
+        }
+        return st > 7.4;
+      },
+    },
+    hug: {
+      label: 'Arms up for a hug',
+      enter() { this.dur = rand(4, 5); this.b = false; },
+      update() {
+        evalSeq(HUG_KEYS, st, T);
+        look.cam = 1;
+        if (st < 0.28) setFace(1, 0, 0.2);
+        else {
+          if (!this.b) { this.b = true; bump(-2.2); }
+          const t = st - 0.62;
+          const w = sat(t / 0.3);
+          const hop = Math.abs(Math.sin(t * Math.PI * 1.7));
+          T.pos.y += 0.014 * w * hop;
+          addS(T, 'arm', 7 * w * Math.sin(t * Math.PI * 3.4), 0, 5 * w * Math.sin(t * Math.PI * 1.7));
+          const grab = 0.5 + 0.5 * Math.sin(t * Math.PI * 6);
+          addS(T, 'fore', -26 * w * grab, 0, 0);
+          addS(T, 'hand', -30 * w * grab, 0, 0);
+          addS(T, 'leg', 5 * w * Math.sin(t * Math.PI * 3.4), 0, 0);
+          setFace(1.2, 0.55 + 0.25 * hop, 0.9);
+          sitIdle(st);
+        }
+        return st > this.dur;
+      },
+    },
+    giggle: {
+      label: 'Clapping and giggling',
+      enter() { this.claps = 0; },
+      update() {
+        const g = smooth(sat((st - 1.9) / 0.35)) * (1 - smooth(sat((st - 4.2) / 0.5)));
+        const c = smooth(sat(st / 0.3)) * (1 - smooth(sat((st - 1.9) / 0.35)));
+        lerpPose(T, SIT, CLAP, c);
+        if (g > 0) lerpPose(T, T, GIGGLE, g);
+        look.cam = 0.6;
+        if (c > 0.01) {                                    // clap: snap shut, hold, spring open
+          const cyc = frac(st * 2.9);
+          const shut = cyc < 0.22 ? (cyc / 0.22) ** 2 : cyc < 0.36 ? 1 : 1 - smooth((cyc - 0.36) / 0.64);
+          addS(T, 'arm', 0, 0, -30 * shut * c);
+          add(T, 'foreL', 0, -34 * shut * c, 0); add(T, 'foreR', 0, 34 * shut * c, 0);
+          const n = Math.floor(st * 2.9 + 0.78);
+          if (n > this.claps) { this.claps = n; bump(1.3); }
+          add(T, 'head', 5 * shut * c, 0, 0);
+          setFace(1.1, 0.5, 0.6);
+        }
+        if (g > 0.01) {                                    // giggle: rock back, shake, kick
+          const t = st - 1.9;
+          const sh = Math.sin(t * 48);
+          add(T, 'spine', 3.2 * g * sh, 0, 0);
+          add(T, 'head', -2.5 * g * sh, 0, 5 * g * Math.sin(t * 5));
+          T.pos.y += 0.005 * g * Math.abs(sh);
+          const kick = Math.sin(t * Math.PI * 5);
+          add(T, 'legL', -24 * g * Math.max(0, kick), 0, 0); add(T, 'legR', -24 * g * Math.max(0, -kick), 0, 0);
+          add(T, 'shinL', -26 * g * Math.max(0, kick), 0, 0); add(T, 'shinR', -26 * g * Math.max(0, -kick), 0, 0);
+          addS(T, 'arm', 9 * g * Math.sin(t * 24), 0, 0);
+          setFace(0.22, 1, 0.5);
+        }
+        if (st > 4.2) setFace(1, 0.2, 0.2);
+        sitIdle(st);
+        return st > 4.9;
+      },
+    },
+  };
+  for (const k in states) states[k].name = k;
+  let lastFamily = 'sit';
+  let chased = false;
+
+  function setState(name, arg) {
+    if (cur) lastFamily = cur.family || 'sit';
+    cur = states[name] || states.sit;
+    st = 0;
+    blendDur = 0.45;
+    switched = true;
+    if (!cur.family) speed = 0;
+    cur.enter(arg);
+    if (opts.onState) opts.onState(cur.name, cur.label);
+  }
+  function next() {
+    const was = cur.name;
+    if (was === 'scoot') return setState('sit', { wary: true, dur: wander ? 2.4 : 1.8 });
+    if (!wander) {
+      const oneShot = hold === 'stand' || hold === 'giggle' || hold === 'startle';
+      if (oneShot && was !== 'sit') return setState('sit', { dur: 1.6 });
+      return setState(hold);
+    }
+    if (was === 'crawl') { lastKind = 'crawl'; return setState('sit'); }
+    if (was === 'sit' && lastKind === 'crawl') {
+      lastKind = 'special';
+      if (!specials.length) specials = ['stand', 'escape', 'hug', 'startle', 'giggle'].sort(() => Math.random() - 0.5);
+      return setState(specials.pop());
+    }
+    lastKind = 'crawl';
+    setState('crawl');
+  }
+
+  // ---------- per-frame ----------
+  function update(dtRaw) {
+    const dt = Math.min(dtRaw, 0.05);
+    if (dt <= 0) return;
+    time += dt;
+    st += dt;
+    body.scale.set(1, 1, 1);
+    ik.on = false;
+    if (!cur) setState(opts.start || 'crawl');
+    const done = cur.update(dt);
+    if (cur.family) {
+      group.position.x += Math.sin(yaw) * speed * dt;
+      group.position.z += Math.cos(yaw) * speed * dt;
+    }
+    group.rotation.y = yaw;
+
+    // head look, eyes lead the head
+    if (look.cam > 0) {
+      const ty = look.tYaw, tp = look.tPitch;
+      camLook();
+      look.tYaw = ty + (look.tYaw - ty) * look.cam;
+      look.tPitch = tp + (look.tPitch - tp) * look.cam;
+    }
+    const lk = 1 - Math.exp(-dt * 7);
+    look.yaw += (look.tYaw - look.yaw) * lk;
+    look.pitch += (look.tPitch - look.pitch) * lk;
+    add(T, 'neck', look.pitch * 0.4, look.yaw * 0.45, 0);
+    add(T, 'head', look.pitch * 0.6, look.yaw * 0.55, -look.yaw * 0.08);
+    const dart = clamp((look.tYaw - look.yaw) * 0.00016, -0.0075, 0.0075);
+    const dartY = clamp(-(look.tPitch - look.pitch) * 0.00012, -0.004, 0.004);
+
+    for (const n of NAMES) J[n].quaternion.copy(T.rot[n]);
+    J.hips.position.copy(T.pos);
+    if (ik.on) solveCrawl();
+
+    // inertial blend from the pose that was on screen
+    if (firstFrame) { firstFrame = false; switched = false; blendT = blendDur; }
+    if (switched) {
+      switched = false;
+      blendT = 0;
+      for (const n of NAMES) off.rot[n].copy(shown.rot[n]).multiply(q1.copy(J[n].quaternion).invert());
+      off.pos.copy(shown.pos).sub(J.hips.position);
+    }
+    blendT += dt;
+    const w = 1 - smooth(sat(blendT / blendDur));
+    if (w > 0) {
+      for (const n of NAMES) J[n].quaternion.premultiply(q1.slerpQuaternions(IDENT, off.rot[n], w));
+      J.hips.position.addScaledVector(off.pos, w);
+    }
+    for (const n of NAMES) shown.rot[n].copy(J[n].quaternion);
+    shown.pos.copy(J.hips.position);
+
+    // squash and stretch
+    sq.v += (-190 * sq.s - 13 * sq.v) * dt;
+    sq.s += sq.v * dt;
+    sq.s = clamp(sq.s, -0.3, 0.3);
+    body.scale.set(1 - sq.s * 0.55, 1 + sq.s, 1 - sq.s * 0.55);
+    chestMesh.scale.set(1.06, 0.9, 0.9 * (1 + 0.035 * Math.sin(time * 2.6)));
+
+    // face
+    const fk = 1 - Math.exp(-dt * 16);
+    face.eye += (face.tEye - face.eye) * fk;
+    face.mouth += (face.tMouth - face.mouth) * fk;
+    face.brow += (face.tBrow - face.brow) * fk;
+    face.nextBlink -= dt;
+    if (face.nextBlink < 0) { face.blink = 0.14; face.nextBlink = rand(1.6, 4.5); }
+    face.blink = Math.max(0, face.blink - dt);
+    const lid = face.blink > 0 ? 0.08 : 1;
+    for (const e of eyes) {
+      e.eye.scale.set(1 + (face.eye - 1) * 0.35, Math.max(0.08, face.eye * lid), 1);
+      e.pupil.position.set(dart, dartY, 0);
+    }
+    for (const b of brows) {
+      b.position.y = b.userData.y + face.brow * 0.011;
+      b.rotation.z = b.userData.rz - b.userData.s * face.brow * 0.14;
+    }
+    const mo = face.mouth;
+    mouth.scale.set(0.75 + 0.45 * mo, Math.max(0.001, mo * 1.05), 1);
+    mouth.visible = mo > 0.06;
+    smile.visible = mo < 0.3;
+    smile.scale.setScalar(1 + mo * 0.5);
+
+    // hair tuft follows through
+    J.head.getWorldPosition(v1);
+    v2.subVectors(v1, headPrev).divideScalar(dt);
+    headPrev.copy(v1);
+    J.head.getWorldQuaternion(q1);
+    v2.applyQuaternion(q1.invert());
+    if (v2.lengthSq() < 400) {
+      const tx = clamp(-v2.z * 0.5 + v2.y * 0.25, -0.9, 0.9), tz = clamp(v2.x * 0.5, -0.9, 0.9);
+      tuftS.vx += (130 * (tx - tuftS.ax) - 9 * tuftS.vx) * dt;
+      tuftS.vz += (130 * (tz - tuftS.az) - 9 * tuftS.vz) * dt;
+      tuftS.ax = clamp(tuftS.ax + tuftS.vx * dt, -1.2, 1.2);
+      tuftS.az = clamp(tuftS.az + tuftS.vz * dt, -1.2, 1.2);
+    }
+    for (let i = 0; i < tuft.length; i++) {
+      tuft[i].rotation.x = (i === 0 ? 0.25 : 0.5) + tuftS.ax * (0.35 + i * 0.12);
+      tuft[i].rotation.z = tuftS.az * (0.35 + i * 0.12);
+    }
+
+    if (done) next();
+  }
+
+  return {
+    group,
+    joints: J,
+    lookTarget,
+    bounds,
+    update,
+    play(name) {
+      if (!states[name] || name === 'scoot') return;
+      hold = name;
+      if (wander) lastKind = 'special';
+      setState(name);
+    },
+    setChased(on) { chased = !!on; },
+    setWander(on) { wander = !!on; if (wander && cur) lastKind = 'special'; },
+    get wander() { return wander; },
+    get state() { return cur ? cur.name : ''; },
+    get speed() { return speed; },
+    clips: CLIPS,
+  };
+}
