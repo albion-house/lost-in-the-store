@@ -24,6 +24,13 @@ on any screen for new starting places. Both phones stay paired and keep their
 roles. **Fullscreen** fills the TV. **Classic store** on the TV opens the tile
 store from 0.2.0 at /classic.
 
+In **Home office**, Baby can crawl up to the playpen beside the warehouse
+wall once per round. Three babies with pastel headbands scatter for 15 seconds.
+Parent loses the B marker while they are loose. Walking up to a look-alike
+briefly zooms in on Parent's half of the TV. Broken hearts float up, Parent
+puts the child down, and the chase continues. Baby can keep moving throughout.
+Only finding the real Baby wins.
+
 Every screen shows the version, such as 0.11.0 · Peekaboo, linked to the
 [changelog](src/changelog.html) the Site serves at /changelog.
 [version.js](src/version.js) names the release.

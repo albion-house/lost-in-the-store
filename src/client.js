@@ -113,7 +113,7 @@ addEventListener('pointerdown', awake)
 // What has fallen, as last heard, so each new fall is announced once: who
 // did it, what it was and what it costs. The TV says every one, and a phone
 // says its own player's, where the player is looking.
-let fallen, hush, said
+let fallen, hush, said, lastPen
 const names = { a: 'Parent', b: 'Baby' }
 function damage(broke, by, cost, role) {
   $('#damage').hidden = !cost
@@ -133,9 +133,14 @@ function damage(broke, by, cost, role) {
     said = ''
   }, 3500)
 }
-function render({ p, online, role, round, won: found, broke = [], by = [], cost = 0, fly = null, sprung = [] }) {
+function render({ p, online, role, round, won: found, broke = [], by = [], cost = 0, fly = null, sprung = [], pen = null }) {
   takes = p[0].length < 7 ? 2 : p[0].length < 9 ? 3 : 4
   damage(broke, by, cost, role)
+  // No stale noises on reconnect. The false catch never interrupts Baby.
+  if (pen && lastPen === null && pen.age < 1 && (tv || role === 'b')) play('gate')
+  if (pen && lastPen && role === 'a' && pen.picks.length > lastPen.picks.length &&
+      pen.age - pen.picks.at(-1).at < 1) play('puzzled')
+  lastPen = pen
   // Every screen says so while the baby is in the air and just after. A
   // phone also says what its own player just knocked over.
   if (fly && fly[3] < windup + flight + 1.6)
@@ -143,7 +148,7 @@ function render({ p, online, role, round, won: found, broke = [], by = [], cost 
   else if (said && !tv) status.textContent = said
 
   if (tv) {
-    scene?.hear(p, found, broke, fly, sprung, by)
+    scene?.hear(p, found, broke, fly, sprung, by, pen)
     // One shared picture while they hug, and two again for the next round.
     document.body.classList.toggle('found', found)
     // The Worker's last answer, for anyone reading the page.

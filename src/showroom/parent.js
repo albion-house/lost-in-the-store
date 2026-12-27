@@ -562,7 +562,7 @@ export function createParent(THREE) {
     blend(dt, speed, total);
   }
 
-  function blend(dt, speed, total) {
+  function blend(dt, speed, total, expression) {
     for (const k of CH) pose[k] = 0;
     let bubbleBest = 0, bubbleName = null;
     for (const n in weights) {
@@ -574,6 +574,7 @@ export function createParent(THREE) {
       if (c.bubble && w * (part.bubble || 0) > bubbleBest) { bubbleBest = w * part.bubble; bubbleName = c.bubble; }
     }
     pose.hrx += S.leanF; pose.hrz += S.leanS; pose.sz += S.leanS * 0.6;
+    if (expression) Object.assign(pose, expression);
     apply(pose, dt);
     if (bubbleName) drawBubble(bubbleName);
     const bs = sm(pose.bubble); bubble.visible = bs > 0.01;
@@ -658,10 +659,10 @@ export function createParent(THREE) {
     },
     stop() { S.action = null; S.onDone = null; },
     /** Freeze one clip at time t (stride phase for walk, hurry, run), for inspection. */
-    scrub(name, t) {
+    scrub(name, t, expression) {
       for (const n in weights) weights[n] = n === name ? 1 : 0;
       const c = CLIPS[name]; S.action = c.g || name === 'idle' ? null : name; S.actionT = t; S.phase = frac(t); S.time = t;
-      S.leanF = S.leanS = 0; blend(1 / 60, c.g ? c.speed : 0, 1);
+      S.leanF = S.leanS = 0; blend(1 / 60, c.g ? c.speed : 0, 1, expression);
     },
     /** Turn to face a world point while standing; null to keep the heading. */
     face(point) { S.faceTo = point; },

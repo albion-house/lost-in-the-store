@@ -4,6 +4,7 @@ import changelog from './changelog.html'
 import { advance, bodies, coast, raise, reunited, starts } from './showroom/sim.js'
 import { bill, bumped, clumsy } from './showroom/breakables.js'
 import { busy, flight, landing, rearm, sprung, windup } from './showroom/traps.js'
+import { atGate, mistake, pickup, safePaths } from './showroom/playpen.js'
 import { blocked, PARENT } from './showroom/kit.js'
 import { rescue, stamp } from './showroom/rescue.js'
 import classic from './classic/worker.js'
@@ -51,7 +52,9 @@ const added = [
   'flew TEXT',
   // The boxes the room's stored places were last checked against. A room
   // from 0.10.0 or earlier has none, so it is checked once when it next speaks.
-  'geo TEXT'
+  'geo TEXT',
+  // One release per round. { opened: epoch milliseconds, picks: [{ id, at }] }
+  'pen TEXT'
 ]
 const placed = (code, round, now) =>
   starts(code, round).map(pose => JSON.stringify([...pose, 0, 0, now]))
@@ -63,7 +66,7 @@ const upgrade = db =>
         added.join(', ') +
         ')'
     )
-    const check = () => db.prepare('SELECT maze, w, round, host, ap, bp, won, broke, flew, geo FROM games').first()
+    const check = () => db.prepare('SELECT maze, w, round, host, ap, bp, won, broke, flew, geo, pen FROM games').first()
     try {
       await check()
     } catch {
@@ -202,7 +205,7 @@ function connect(db, code) {
         // only knows the room code cannot reset it.
         await db
           .prepare(
-            `UPDATE games SET ap=?, bp=?, won=0, broke=NULL, flew=NULL, round=COALESCE(round,0)+1, expires=?
+            `UPDATE games SET ap=?, bp=?, won=0, broke=NULL, flew=NULL, pen=NULL, round=COALESCE(round,0)+1, expires=?
           WHERE code=? AND expires>? AND won=1 AND ${
             seat ? seat + 'key' : 'host'
           }=?`
@@ -240,13 +243,20 @@ function connect(db, code) {
       const rode = JSON.parse(row.flew || 'null')
       const last = rode?.[0] === round ? rode : null
       let fly = last && now - last[4] < busy * 1000 ? last : null
-      let launch
+      let launch, gate = false, scoop
+      const pen = JSON.parse(row.pen || 'null')
+      const age = pen ? (now - pen.opened) / 1000 : 0
+      const lastPick = pen?.picks.at(-1)
+      const release = lastPick ? pen.opened + (lastPick.at + pickup) * 1000 : 0
       for (const who of ['a', 'b']) {
         // The gaze and the push up or down came last, in 0.8.0: an older row
         // reads as looking level.
         const [x, z, heading, turn, forward, since, strafe = 0, looked = 0, lift = 0] = held[who]
         const moving = !row.won && (turn || forward || strafe || lift)
-        const seconds = moving ? Math.min((now - since) / 1000, coast) : 0
+        // Only Parent pauses. A stick held through the set-down starts moving
+        // then, without banking travel or reviving an expired push.
+        const start = who === 'a' ? Math.max(since, release) : since
+        const seconds = moving ? Math.max(0, Math.min(now, since + coast * 1000) - start) / 1000 : 0
         stand[who] = advance(
           colliders,
           bodies[who],
@@ -256,10 +266,18 @@ function connect(db, code) {
           who !== seat
             ? undefined
             : who === 'a'
-            ? (x, z) => fell.push(...bumped(x, z, [...broke, ...fell], clumsy))
+            ? (px, pz) => {
+                fell.push(...bumped(px, pz, [...broke, ...fell], clumsy))
+                // Remember the first clear approach. Stopping only at the
+                // end of a long push can put the child under Parent's feet.
+                if (!pen || scoop || !(forward || strafe)) return
+                const pick = mistake(colliders, [px, pz], age, pen.picks, held.a)
+                if (pick) scoop = { pick, x: px, z: pz }
+              }
             : (x, z) => {
                 // Once thrown, the rest of this stretch of crawling never happened.
                 if (launch) return
+                if (!pen && atGate(x, z)) gate = true
                 fell.push(...bumped(x, z, [...broke, ...fell]))
                 const trap = sprung(x, z)
                 if (!trap || (last && now - last[4] < rearm * 1000)) return
@@ -268,7 +286,7 @@ function connect(db, code) {
               }
         )
         gaze[who] = raise(looked, lift, seconds)
-        left[who] = moving ? coast - seconds : 0
+        left[who] = moving && now >= start ? Math.max(0, coast - (now - since) / 1000) : 0
       }
       if (launch) {
         // The baby is where it will land from this moment. Every screen draws
@@ -345,27 +363,44 @@ function connect(db, code) {
           text = (await read())?.broke
         }
       }
+      let nextPen
       if (seat) {
         if (push && !won && !(seat === 'b' && fly)) {
+          // The real reunion above always has priority. Only a moving
+          // Parent can scoop up a decoy. An idle player is never ambushed.
+          if (seat === 'b' && gate && safePaths(colliders))
+            nextPen = { opened: now, picks: [] }
+          if (scoop) {
+            stand.a = [scoop.x, scoop.z, stand.a[2]]
+            nextPen = { ...pen, picks: [...pen.picks, scoop.pick] }
+          }
           // The push a phone sends holds from now until its next message.
           const [turn, forward, strafe, lift] = [push[1], push[2], push[3] ?? 0, push[4] ?? 0].map(n =>
             Math.max(-1, Math.min(1, Number(n)))
           )
           held[seat] = [...stand[seat], turn, forward, now, strafe, gaze[seat], lift]
-          left[seat] = turn || forward || strafe || lift ? coast : 0
+          const paused = seat === 'a' && (nextPen || now < release)
+          left[seat] = !paused && (turn || forward || strafe || lift) ? coast : 0
           // A push worked out before a ride began must not move the baby
           // back off its landing: it is written only if no ride has started
           // since this message read the room.
+          // A concurrent pickup must never discard Baby's movement. Only
+          // compare the pen when opening it or advancing Parent amid decoys.
+          const independent = seat === 'b' ? !nextPen : !pen
           const { meta } = await db
             .prepare(
-              `UPDATE games SET ${seat}time=?, ${seat}p=? WHERE code=? AND expires>?
+              `UPDATE games SET ${seat}time=?, ${seat}p=?, pen=COALESCE(?,pen) WHERE code=? AND expires>?
             AND ${seat}key=? AND COALESCE(round,0)=? AND won=0
-            AND (?='a' OR COALESCE(flew,'')=?)`
+            AND (?='a' OR COALESCE(flew,'')=?)
+            AND (? OR pen IS ?)`
             )
-            .bind(now, JSON.stringify(held[seat]), code, now, key, round, seat, row.flew || '')
+            .bind(now, JSON.stringify(held[seat]), nextPen ? JSON.stringify(nextPen) : null,
+              code, now, key, round, seat, row.flew || '',
+              Number(independent), row.pen)
             .run()
           if (!meta.changes) {
             const fresh = await read()
+            if (fresh && fresh.pen !== row.pen && fresh[seat + 'key'] === key) return
             if (seat !== 'b' || !fresh || (fresh.flew || '') === (row.flew || ''))
               return send({ error: 'Room closed. Join again.' })
             // The ride began meanwhile. Its own message answers.
@@ -402,6 +437,8 @@ function connect(db, code) {
         // Who knocked each one over, in the same order: a or b.
         by,
         cost: bill(broke),
+        // Keep the empty playpen open through the actual reunion.
+        pen: nextPen || pen ? { age, picks: (nextPen || pen).picks } : null,
         // The ride the baby is on: the piece, where it was set off and the
         // seconds since. The landing is where p says the baby is.
         fly: fly && !won ? [fly[1], fly[2], fly[3], (now - fly[4]) / 1000] : null,

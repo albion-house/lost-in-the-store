@@ -1682,3 +1682,56 @@ test(
     assert.deepEqual(errors, [])
   }
 )
+
+test('a playpen pickup stays on the left while Baby keeps crawling', { timeout: 90000 }, async t => {
+  const { url, tv, parent, baby, stand, hold, found, errors } = await party(t)
+  await tv.goto(url)
+  await tv.locator('#code').filter({ hasText: /^\d{6}$/ }).waitFor()
+  const code = await tv.locator('#code').innerText()
+  await parent.goto(url + '/?join=' + code)
+  await parent.getByText('You’re Parent').waitFor()
+  await baby.goto(url)
+  await baby.getByLabel('Enter the TV code').fill(code)
+  await baby.getByText('Join game').tap()
+  await baby.getByText('You’re Baby').waitFor()
+  await tv.locator('#view[data-pen="ready"]').waitFor({ timeout: 60000 })
+  await stand(code, [12.35, 11.9, 0], [13.25, 15.45, -90])
+  // Keep the evidence even if this computer draws only a few frames of
+  // the pickup. Observe actual DOM and Worker data, without driving the TV.
+  await tv.evaluate(() => {
+    window.pickups = []
+    const watch = () => {
+      const { mistake, shot } = document.querySelector('#view').dataset
+      const hearts = document.querySelector('.broken')
+      if (mistake) {
+        const marks = [...document.querySelectorAll('.mark')].map(m => getComputedStyle(m).visibility)
+        window.pickups.push([shot, hearts.hidden, hearts.getBoundingClientRect().right, ...marks])
+      }
+      requestAnimationFrame(watch)
+    }
+    requestAnimationFrame(watch)
+  })
+  const open = await hold(baby, 0, 1)
+  await tv.waitForTimeout(1050)
+  await open()
+  await tv.waitForTimeout(400)
+  const [walk, crawl] = await Promise.all([hold(parent, 0, 1), hold(baby, -1, 0)])
+  await tv.waitForTimeout(800)
+  await walk()
+  await tv.waitForTimeout(1250)
+  await crawl()
+  await tv.waitForFunction(() => window.pickups.length && !document.querySelector('#view').dataset.mistake)
+  for (const frame of await tv.evaluate(() => window.pickups))
+    assert.deepEqual(frame, ['split', false, 720, 'hidden', 'visible'])
+  assert.equal(await tv.locator('#view').getAttribute('data-pen'), 'loose')
+  await found('hidden')
+  await stand(code, [8.6, 8.0, 180], [8.6, 6.6, 0])
+  const meet = await hold(parent, 0, 1)
+  await found('visible')
+  await meet()
+  await baby.locator('#again').tap()
+  await found('hidden')
+  await tv.locator('#view[data-pen="ready"]').waitFor()
+  await tv.locator('.mark').first().waitFor()
+  assert.deepEqual(errors, [])
+})

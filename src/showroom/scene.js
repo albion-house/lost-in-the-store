@@ -17,6 +17,7 @@ import { advance, bodies, raise } from './sim.js'
 import { blocked } from './kit.js'
 import { best, framing, stand } from './camera.js'
 import { createBaby, createParent } from './people.js'
+import { createPlaymates } from './playmates.js'
 import { createProps } from './props.js'
 import { createParty } from './party.js'
 import { createSprings } from './springs.js'
@@ -244,6 +245,8 @@ export async function open({ canvas, pack, where, marks, progress }) {
   scene.add(party.group)
   const springs = createSprings(THREE, flat)
   scene.add(springs.group)
+  const playmates = createPlaymates(THREE, flat, canvasTex, blobMat, canvas)
+  scene.add(playmates.group)
 
   // What a camera must stay out of and see past: every collision box, and
   // the furniture nobody bumps into, such as a shelf of boxes or a wall cabinet.
@@ -492,6 +495,8 @@ export async function open({ canvas, pack, where, marks, progress }) {
       if (mix * far > (baby ? 0.32 : 0.53)) p.cam.layers.enable(p.layer); else p.cam.layers.disable(p.layer)
       p.glance = turn(p.a, p.face)
     }
+    const loose = playmates.update(dt, people, sight, won)
+    marks[0].style.visibility = loose ? 'hidden' : ''
     // How far each drawn body has turned from its heading, in radians.
     canvas.dataset.faces = people.map(p => p.glance.toFixed(2)).join(' ')
     // Where each camera stands, for anyone reading the page.
@@ -528,6 +533,7 @@ export async function open({ canvas, pack, where, marks, progress }) {
       return
     }
     people.forEach((p, i) => {
+      if (i) playmates.afterParent()
       const x = i ? w - half : 0
       p.cam.aspect = half / h; p.cam.updateProjectionMatrix()
       renderer.setViewport(x, 0, half, h); renderer.setScissor(x, 0, half, h)
@@ -562,8 +568,9 @@ export async function open({ canvas, pack, where, marks, progress }) {
     // held and the seconds it has left.
     // fly is the baby's ride, if any, and sprung every piece set off so far.
     // by says who knocked each thing in broke over, a or b, in the same order.
-    hear(poses, found = false, broke = [], fly = null, sprung = [], by = []) {
+    hear(poses, found = false, broke = [], fly = null, sprung = [], by = [], pen = null) {
       won = found
+      playmates.hear(pen)
       props.set(broke, !people[0].said)
       springs.hear(fly, sprung, poses[1])
       // What is new since the last answer is shown to whoever did it. The

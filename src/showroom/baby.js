@@ -10,6 +10,8 @@
 export const CLIPS = ['crawl', 'sit', 'stand', 'hug', 'giggle', 'startle', 'escape'];
 
 export function createBaby(THREE, opts = {}) {
+  // Smaller meshes on the three playmates, with identical joints and clips.
+  const simple = opts.playmate
   const D = Math.PI / 180;
   const V3 = THREE.Vector3;
   const Q = THREE.Quaternion;
@@ -81,8 +83,8 @@ export function createBaby(THREE, opts = {}) {
   // smooth profile of [radius, y] points, bound to the skeleton by height.
   function skinned(profile, ox, oz, mat, weigh, sx = 1, sz = 1) {
     const curve = new THREE.SplineCurve(profile.map(([r, y]) => new THREE.Vector2(r, y)));
-    const pts = curve.getPoints(56).map((p) => new THREE.Vector2(Math.max(0.0004, p.x), p.y));
-    const geo = new THREE.LatheGeometry(pts, 36);
+    const pts = curve.getPoints(simple ? 16 : 56).map((p) => new THREE.Vector2(Math.max(0.0004, p.x), p.y));
+    const geo = new THREE.LatheGeometry(pts, simple ? 12 : 36);
     geo.scale(sx, 1, sz);
     geo.translate(ox, 0, oz);
     const pos = geo.attributes.position;
@@ -142,7 +144,7 @@ export function createBaby(THREE, opts = {}) {
   const HR = 0.15, HSY = 0.93;
   const cheekX = (ny) => 1 + 0.14 * Math.exp(-Math.pow((ny + 0.38) / 0.5, 2));
   const cheekZ = (ny) => 1 + 0.05 * Math.exp(-Math.pow((ny + 0.38) / 0.5, 2));
-  const headGeo = new THREE.SphereGeometry(HR, 56, 40);
+  const headGeo = new THREE.SphereGeometry(HR, simple ? 20 : 56, simple ? 14 : 40);
   {
     const p = headGeo.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -174,7 +176,7 @@ export function createBaby(THREE, opts = {}) {
   }
   // A patch that lies on the head's surface, centred at (cx, cy): flush from every angle.
   function decal(cx, cy, rx, ry, mat, off) {
-    const rings = 8, segs = 30, v = [], idx = [];
+    const rings = simple ? 3 : 8, segs = simple ? 12 : 30, v = [], idx = [];
     v.push(0, 0, surf(cx, cy) + off);
     for (let r = 1; r <= rings; r++) {
       for (let a = 0; a < segs; a++) {

@@ -565,3 +565,20 @@ body.tv #damage {
   font-size: clamp(1.1rem, 3.2vh, 2.6rem);
   border: 0.3vh solid #e6b8a0;
 }
+
+/* The wrong pickup belongs entirely to the left viewport. */
+.broken {
+  position: absolute;
+  inset: 0 50% 0 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.broken svg {
+  position: absolute;
+  width: min(7vw, 11vh);
+  fill: #e24f67;
+  stroke: #fff5dd;
+  stroke-width: 4;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 3px 3px #4d132844);
+}
