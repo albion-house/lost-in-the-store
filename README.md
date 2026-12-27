@@ -24,7 +24,7 @@ on any screen for new starting places. Both phones stay paired and keep their
 roles. **Fullscreen** fills the TV. **Classic store** on the TV opens the tile
 store from 0.2.0 at /classic.
 
-Every screen shows the version, such as 0.10.0 · Boing, linked to the
+Every screen shows the version, such as 0.11.0 · Peekaboo, linked to the
 [changelog](src/changelog.html) the Site serves at /changelog.
 [version.js](src/version.js) names the release.
 
@@ -87,6 +87,19 @@ after 0.6 seconds. A moving phone writes about four times a second and a
 still one once every 1.5 seconds; the TV's snapshots every 150 ms only read.
 The TV runs the same movement code between snapshots, to draw smoothly; what
 it works out is never sent back.
+
+A release that moves furniture changes the collision boxes under rooms still
+in play. Each room's row names the boxes it was last checked against. When a
+room speaks to a Worker built with other boxes,
+[rescue.js](src/showroom/rescue.js) checks both players once: a player
+inside a box, or in a gap no push gets them out of, is set down on the nearest
+open floor in the same room that Parent can walk to, out of the other
+player's reach. A player who stands clear of every box and can move is never
+moved, and neither is a finished round. A player inside a box is moved even
+where a push would have popped them out of it, because the side they come
+out on may be one they cannot leave. A Baby in the air keeps its ride and
+comes down at the new place. [rescue.test.mjs](test/rescue.test.mjs) checks it against the
+actual Worker without a browser.
 
 The layout, the collision rules, the models and three.js live in
 [experiments/kit-showroom](experiments/kit-showroom), whose

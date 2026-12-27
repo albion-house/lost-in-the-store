@@ -5,6 +5,7 @@ import { advance, bodies, coast, raise, reunited, starts } from './showroom/sim.
 import { bill, bumped, clumsy } from './showroom/breakables.js'
 import { busy, flight, landing, rearm, sprung, windup } from './showroom/traps.js'
 import { blocked, PARENT } from './showroom/kit.js'
+import { rescue, stamp } from './showroom/rescue.js'
 import classic from './classic/worker.js'
 import pack from 'kit:pack'
 import colliders from 'kit:colliders'
@@ -23,6 +24,9 @@ const assets = {
   '/kit.pack': [pack, 'application/octet-stream'],
   '/style.css': [css, 'text/css']
 }
+// The boxes this build collides with, by name. A room remembers the name it
+// was last checked under.
+const geometry = stamp(colliders)
 const lease = 12000
 const hour = 3600000
 // Rooms from an earlier release can reconnect before anyone creates a new
@@ -44,7 +48,10 @@ const added = [
   'broke TEXT',
   // The baby's last ride on springy furniture: [round, id, from x, from z,
   // time it was set off, ids set off this round].
-  'flew TEXT'
+  'flew TEXT',
+  // The boxes the room's stored places were last checked against. A room
+  // from 0.10.0 or earlier has none, so it is checked once when it next speaks.
+  'geo TEXT'
 ]
 const placed = (code, round, now) =>
   starts(code, round).map(pose => JSON.stringify([...pose, 0, 0, now]))
@@ -56,7 +63,7 @@ const upgrade = db =>
         added.join(', ') +
         ')'
     )
-    const check = () => db.prepare('SELECT maze, w, round, host, ap, bp, won, broke, flew FROM games').first()
+    const check = () => db.prepare('SELECT maze, w, round, host, ap, bp, won, broke, flew, geo FROM games').first()
     try {
       await check()
     } catch {
@@ -87,9 +94,9 @@ async function create(db) {
     )
     const result = await db
       .prepare(
-        'INSERT OR IGNORE INTO games(code,expires,ap,bp,host) VALUES(?,?,?,?,?)'
+        'INSERT OR IGNORE INTO games(code,expires,ap,bp,host,geo) VALUES(?,?,?,?,?,?)'
       )
-      .bind(code, now + hour, ...placed(code, 0, now), host)
+      .bind(code, now + hour, ...placed(code, 0, now), host, geometry)
       .run()
     if (result.meta.changes) return Response.json({ code, host })
   }
@@ -167,6 +174,27 @@ function connect(db, code) {
           .bind(...placed(code, row.round || 0, now), code)
           .run()
         row = await read()
+      }
+      // A room saved under other boxes is checked once. A player those boxes
+      // now hold fast is set down on the nearest open floor; one who can
+      // move is left alone, and so is a finished round, which starts again
+      // from its own places. If a phone moved meanwhile, the next message
+      // checks again.
+      if (row.geo !== geometry) {
+        // An unmoved player keeps the very text the room held.
+        const text = [row.ap, row.bp],
+          was = text.map(pose => JSON.parse(pose))
+        const [ap, bp] = (row.won ? was : rescue(colliders, bodies, ...was)).map(
+          (pose, i) => (pose === was[i] ? text[i] : JSON.stringify(pose))
+        )
+        await db
+          .prepare(
+            'UPDATE games SET ap=?, bp=?, geo=? WHERE code=? AND ap=? AND bp=? AND geo IS NOT ?'
+          )
+          .bind(ap, bp, geometry, code, row.ap, row.bp, geometry)
+          .run()
+        row = await read()
+        if (!row) return send({ error: 'Room closed. Join again.' })
       }
       if (data === 'again' && row.won) {
         // Only a finished round resets, so a second press changes nothing.

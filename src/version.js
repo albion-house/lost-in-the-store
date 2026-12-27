@@ -1,3 +1,3 @@
 // The newest entry in changelog.html. The playtest checks that they match.
-export const version = '0.10.0'
-export const nickname = 'Boing'
+export const version = '0.11.0'
+export const nickname = 'Peekaboo'
