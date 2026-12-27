@@ -233,11 +233,11 @@ export async function open({ canvas, pack, where, marks, progress }) {
 
   // Each player's own body sits on its own layer, so their camera never sees it.
   const people = [
-    { who: 'a', body: createParent(THREE, flat), eye: 1.65, pitch: -0.05, lead: 0, cam: new THREE.PerspectiveCamera(68, 1, 0.05, 80), layer: 1, top: 2.0 },
-    { who: 'b', body: createBaby(THREE, flat), eye: 0.35, pitch: 0.17, lead: 0.12, cam: new THREE.PerspectiveCamera(74, 1, 0.03, 80), layer: 2, top: 0.75 }
+    { who: 'a', body: createParent(THREE), eye: 1.65, pitch: -0.05, lead: 0, cam: new THREE.PerspectiveCamera(68, 1, 0.05, 80), layer: 1, top: 2.0 },
+    { who: 'b', body: createBaby(THREE), eye: 0.35, pitch: 0.17, lead: 0.12, cam: new THREE.PerspectiveCamera(74, 1, 0.03, 80), layer: 2, top: 0.75 }
   ]
   for (const p of people) {
-    p.body.group.traverse(o => { o.layers.set(p.layer); o.castShadow = true })
+    p.body.group.traverse(o => { o.layers.set(p.layer); if (o.isMesh) o.castShadow = true })
     scene.add(p.body.group)
     p.cam.rotation.order = 'YXZ'
     Object.assign(p, { x: 0, z: 0, a: 0, off: [0, 0, 0], bob: 0, said: null })
@@ -272,7 +272,7 @@ export async function open({ canvas, pack, where, marks, progress }) {
     el.lastElementChild.textContent = d < 10 ? d.toFixed(1) + ' m' : Math.round(d) + ' m'
   }
 
-  let last = performance.now(), slow = 0, grade = -1
+  let last = performance.now(), slow = 0, grade = -1, won = false
   function frame(time) {
     requestAnimationFrame(frame)
     if (!people[0].said) return
@@ -297,10 +297,18 @@ export async function open({ canvas, pack, where, marks, progress }) {
       const fade = Math.exp(-dt * 10)
       p.off = p.off.map(v => v * fade)
       const nx = x + p.off[0], nz = z + p.off[1]
-      p.bob += Math.hypot(nx - p.x, nz - p.z)
-      p.body.walk(Math.hypot(nx - p.x, nz - p.z) / Math.max(dt, 1e-3), dt)
+      const moved = Math.hypot(nx - p.x, nz - p.z)
+      // Backing away counts as a negative speed.
+      const ahead = (nx - p.x) * Math.sin(p.a) + (nz - p.z) * Math.cos(p.a) >= 0
+      p.bob += moved
       p.x = nx; p.z = nz; p.a = a + p.off[2]
-      p.body.group.position.set(p.x, 0, p.z); p.body.group.rotation.y = p.a
+      const place = () => { p.body.group.position.set(p.x, 0, p.z); p.body.group.rotation.y = p.a }
+      const other = people[p.who === 'a' ? 1 : 0]
+      p.body.toward.set(other.x, other.top * 0.7, other.z)
+      p.body.found(won)
+      place()
+      p.body.walk((ahead ? 1 : -1) * moved / Math.max(dt, 1e-3), dt)
+      place()
       const baby = p.who === 'b'
       const wob = baby ? Math.sin(p.bob * 9) * 0.014 : Math.sin(p.bob * 4.4) * 0.022
       p.cam.position.set(p.x + Math.sin(p.a) * p.lead, p.eye + wob, p.z + Math.cos(p.a) * p.lead)
@@ -324,7 +332,8 @@ export async function open({ canvas, pack, where, marks, progress }) {
   return {
     // The Worker's answer: for each player x, z, heading, the push still
     // held and the seconds it has left.
-    hear(poses) {
+    hear(poses, found = false) {
+      won = found
       people.forEach((p, i) => {
         const first = !p.said
         const [sx, sz, sa] = first ? [] : predicted(p)

@@ -42,20 +42,27 @@ function tell() {
   send('m ' + text)
   if (!still) beating = setTimeout(tell, beat)
 }
-// One push at a time, whether it comes from the stick, a button or a key.
+// The stick, the cross and the keys each hold their own push. The one moved
+// last leads; letting go of it hands back to whichever is still held.
 // Left and right turn. Up walks forward and down backs away.
-function steer(turn = 0, forward = 0) {
-  push = won ? [0, 0] : [turn, forward]
+const holds = new Map()
+function steer(source, turn = 0, forward = 0) {
+  holds.delete(source)
+  if (turn || forward) holds.set(source, [turn, forward])
+  if (won) holds.clear()
+  push = [...holds.values()].pop() ?? [0, 0]
   tell()
 }
+// Let go of everything.
 function stop() {
+  holds.clear()
   steer()
   $('#stick').style.cssText = ''
 }
 const pads = { up: [0, 1], down: [0, -1], left: [1, 0], right: [-1, 0] }
 function render({ p, online, role, round, won: found }) {
   if (tv) {
-    scene?.hear(p)
+    scene?.hear(p, found)
     // The Worker's last answer, for anyone reading the page.
     Object.assign($('#tv').dataset, {
       a: p[0].slice(0, 3).join(),
@@ -226,8 +233,8 @@ else {
     stick.style.setProperty('--y', y * reach)
     // A small dead zone keeps a resting thumb still. Past it, how far the
     // thumb is from the middle sets how fast.
-    if (size < 0.22) steer()
-    else steer(-x * reach, -y * reach)
+    if (size < 0.22) steer('stick')
+    else steer('stick', -x * reach, -y * reach)
   }
   stick.onpointerdown = e => {
     stick.setPointerCapture(e.pointerId)
@@ -236,20 +243,24 @@ else {
   stick.onpointermove = e => {
     if (stick.hasPointerCapture(e.pointerId)) aim(e)
   }
-  stick.onlostpointercapture = stick.onpointercancel = stick.onpointerup = stop
+  stick.onlostpointercapture = stick.onpointercancel = stick.onpointerup = () => {
+    steer('stick')
+    stick.style.cssText = ''
+  }
   stick.oncontextmenu = e => e.preventDefault()
   for (const button of document.querySelectorAll('#pad button')) {
     const way = pads[button.ariaLabel]
     button.onpointerdown = e => {
       button.setPointerCapture(e.pointerId)
-      steer(...way)
+      steer('pad', ...way)
     }
-    button.onlostpointercapture = button.onpointercancel = button.onpointerup = stop
+    button.onlostpointercapture = button.onpointercancel = button.onpointerup = () =>
+      steer('pad')
     // A screen reader or the Enter key clicks without a pointer: one short step.
     button.onclick = e => {
       if (e.detail) return
-      steer(...way)
-      setTimeout(stop, 300)
+      steer('pad', ...way)
+      setTimeout(() => steer('pad'), 300)
     }
     button.oncontextmenu = e => e.preventDefault()
   }
@@ -259,10 +270,10 @@ else {
     if (!arrow(e) || $('#controls').hidden) return
     e.preventDefault()
     key = e.key
-    steer(...arrow(e))
+    steer('key', ...arrow(e))
   }
   window.onkeyup = e => {
-    if (e.key === key) stop()
+    if (e.key === key) steer('key')
   }
   window.onblur = window.onpagehide = document.onvisibilitychange = stop
 }
