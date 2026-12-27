@@ -35,14 +35,86 @@ test('a reachable refuge permits a longer catch only through a clear line', () =
   assert.ok(reunited(colliders, [25.0, 17], [26.4, 17]))
   // Its solid side still prevents a reunion.
   assert.equal(reunited(colliders, [26.4, 16.0], [26.4, 17]), false)
-  // A true normal catch is possible along a teepee side, so the corner does not permit extra reach.
-  assert.equal(reunited(colliders, [21.75, 14.55], [22.7, 15.3]), false)
+  // The centre can be caught from a corner or a broad approach, not just
+  // the narrow strip which an ordinary 0.95 m catch permits.
+  assert.ok(!blocked(colliders, PARENT, 21.75, 14.55))
+  assert.ok(reunited(colliders, [21.75, 14.55], [22.7, 15.3]))
+  assert.ok(reunited(colliders, [22.9, 14.1], [22.7, 15.3]))
   assert.ok(reunited(colliders, [21.78, 15.3], [22.7, 15.3]))
   // Reviewer's reproduction: ordinary open floor beside furniture is not a refuge.
   assert.equal(reunited(colliders, [15, 4.2], [15.87, 3.04]), false)
   // Regular open floor keeps the original reach; walls still stop any reach.
   assert.equal(reunited([], [0, 0], [1.2, 0]), false)
-  assert.equal(reunited(colliders, [9.6, 5], [10.4, 5]), false)
+  assert.ok(!blocked(colliders, PARENT, 9.6, 3))
+  assert.ok(!blocked(colliders, BABY, 10.4, 3))
+  assert.equal(reunited(colliders, [9.6, 3], [10.4, 3]), false)
+  assert.ok(!blocked(colliders, PARENT, 9.25, 3))
+  assert.ok(blocked(colliders, PARENT, 10.4, 3))
+  assert.equal(reunited(colliders, [9.25, 3], [10.4, 3]), false)
+})
+
+// Measure *standing area*, rather than just proving that some isolated
+// collision-free parent coordinate exists. Six reported thumb-control
+// problem spots must each have a generous catch area and actual long reach.
+test('reported tight refuges have practical catching patches', () => {
+  const step = 0.05
+  const spots = [
+    ['teepee centre', [22.7, 15.3]],
+    ['warehouse north sliver', [6.5, 10.3]],
+    ['north desk hole edge', [14.8, 10.25]],
+    ['vanity hole edge', [14.65, 9.65]],
+    ['tunnel west mouth', [25.95, 17]],
+    ['dining table centre', [24.6, 7]]
+  ]
+  for (const [name, baby] of spots) {
+    const [bx, bz] = baby
+    assert.ok(!blocked(colliders, BABY, bx, bz), name + ' is not a playable refuge')
+    let caught = 0, longer = 0
+    for (let z = Math.ceil((bz - refugeReach) / step); z <= Math.floor((bz + refugeReach) / step); z++)
+      for (let x = Math.ceil((bx - refugeReach) / step); x <= Math.floor((bx + refugeReach) / step); x++) {
+        const parent = [x * step, z * step]
+        const apart = Math.hypot(parent[0] - bx, parent[1] - bz)
+        if (apart >= refugeReach || blocked(colliders, PARENT, ...parent)) continue
+        if (reunited(colliders, parent, baby)) {
+          caught++
+          if (apart >= reach) longer++
+        }
+      }
+    const area = caught * step * step
+    assert.ok(area >= 0.15, name + ' has only ' + area.toFixed(3) + ' m² of catching area')
+    assert.ok(longer > 0, name + ' has no extended catch')
+    console.log(name + ': ' + area.toFixed(3) + ' m² catching area')
+  }
+})
+
+test('teepee centre approaches work, shallow edges retain ordinary reach', () => {
+  // A straight north approach to the centre hits the parent-height canvas but
+  // can catch before the player has to discover a tiny strip in the middle.
+  const north = advance(colliders, bodies.a, [22.9, 13.7, 0], [0, 1, 0], 0.9)
+  assert.ok(!blocked(colliders, PARENT, north[0], north[1]))
+  assert.ok(reunited(colliders, north, [22.7, 15.3]))
+
+  // The off-centre baby has a broad normal catch on the nearer (south) side.
+  // The parent must still walk around rather than reach across the whole tent.
+  const south = advance(colliders, bodies.a, [22.9, 17.2, Math.PI], [0, 1, 0], 0.9)
+  assert.ok(!blocked(colliders, PARENT, south[0], south[1]))
+  assert.ok(reunited(colliders, south, [22.9, 15.6]))
+  assert.equal(reunited(colliders, north, [22.9, 15.6]), false)
+
+  // Ordinary furniture edges and genuinely shallow hiding spots are not
+  // rewarded with longer reach merely because the parent cannot fit there.
+  for (const [parent, baby] of [
+    [[15, 4.2], [15.87, 3.04]],
+    [[22.7, 14.4], [22.7, 15.8]],
+    [[8.1, 8.9], [9.3, 8.9]],
+    [[1.48, 1.5], [0.38, 1.5]]
+  ]) {
+    assert.ok(!blocked(colliders, PARENT, ...parent))
+    assert.ok(!blocked(colliders, BABY, ...baby))
+    assert.ok(blocked(colliders, PARENT, ...baby))
+    assert.ok(Math.hypot(parent[0] - baby[0], parent[1] - baby[1]) >= reach)
+    assert.equal(reunited(colliders, parent, baby), false)
+  }
 })
 
 // Flood-fill actual reachable floor from the four starting pairs, then
@@ -81,7 +153,7 @@ test('every baby-reachable refuge has a parent-reachable catch position', () => 
       if (Math.hypot(dx, dz) * step < refugeReach)
         offsets.push([dx, dz, dx * dx + dz * dz])
   offsets.sort((a, b) => a[2] - b[2])
-  let refuges = 0, unreachable = 0, normalOnly = 0, extended = 0, edgeWitness = 0, example
+  let refuges = 0, unreachable = 0, normalWitness = 0, extendedRequired = 0, edgeWitness = 0, example
   for (let i = 0; i < count; i++) {
     if (!baby[i] || parent[i]) continue
     refuges++
@@ -129,22 +201,20 @@ test('every baby-reachable refuge has a parent-reachable catch position', () => 
     const long = o => apart(o) >= reach && reachable(o)
     let found
     if (normal || edge) {
-      normalOnly++
+      // Ordinary reach is sufficient to establish catchability. A normal
+      // witness need not exclude longer reach where the stance area is too
+      // small for practical play; the targeted area tests above pin that rule.
+      normalWitness++
       if (edge) edgeWitness++
-      // Check one long candidate for each normal-catchable location, choosing
-      // the nearest so the line is likely to be clear. Specific open-floor
-      // and teepee cases above pin the actual rule.
-      const candidate = offsets.find(long)
-      if (candidate) assert.equal(catches(candidate), false, 'unnecessary long catch at ' + [bx, bz])
       found = true
     } else {
       found = offsets.some(o => long(o) && catches(o))
-      if (found) extended++
+      if (found) extendedRequired++
     }
     if (!found) { unreachable++; example ||= [x * step, z * step] }
   }
-  console.log({ step, refuges, normalOnly, extended, edgeWitness, unreachable })
-  assert.ok(extended > 0 && normalOnly > 0, 'both kinds must exist')
+  console.log({ step, refuges, normalWitness, extendedRequired, edgeWitness, unreachable })
+  assert.ok(extendedRequired > 0 && normalWitness > 0, 'both kinds must exist')
   assert.ok(refuges > 0, 'baby-only space must stay in the game')
   assert.equal(unreachable, 0, `at least one refuge is impossible to catch: ${example}`)
 })
