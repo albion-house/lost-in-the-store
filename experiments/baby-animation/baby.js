@@ -181,7 +181,9 @@ export function createBaby(THREE, opts = {}) {
     g.position.set(0.007, 0.0075, 0.021);
     g.scale.set(1, 1 / 1.22, 1 / 0.42 * 0.3);
     eye.add(g);
-    eyes.push({ eye });
+    const arc = part(new THREE.TorusGeometry(0.019, 0.0048, 10, 22, Math.PI), eyeMat, s * 0.06, -0.034, 0.001);
+    arc.visible = false;
+    eyes.push({ eye, arc });
     const brow = part(new THREE.CapsuleGeometry(0.0042, 0.013, 6, 12), browMat, s * 0.06, 0.03, 0.001);
     brow.rotation.z = Math.PI / 2 - s * 0.12;
     brow.userData = { y: 0.03, rz: brow.rotation.z, s };
@@ -833,6 +835,9 @@ export function createBaby(THREE, opts = {}) {
     for (const e of eyes) {
       const b = e.eye.userData.base;
       e.eye.scale.set(b[0] * (1 + (face.eye - 1) * 0.3), b[1] * Math.max(0.1, face.eye * lid), b[2]);
+      const happy = face.eye < 0.5;                    // laughing eyes close into arcs
+      e.eye.visible = !happy;
+      e.arc.visible = happy;
     }
     for (const b of brows) {
       b.position.y = b.userData.y + face.brow * 0.011;
