@@ -38,6 +38,7 @@
   button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   label { font: 600 14px var(--body); display: flex; gap: 6px; align-items: center; cursor: pointer; }
   input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px; }
+  .still header, .still .dock { display: none; }
   #err { position: fixed; top: 60px; left: 20px; right: 20px; color: #a11; font-weight: 600; white-space: pre-wrap; }
 </style>
 <script type="importmap">
@@ -232,7 +233,7 @@ function follow(dt) {
     controls.update();
     return;
   }
-  if (view === 'far') return;
+  if (view === 'far' || view === 'still') return;
   // trail the baby like a parent walking after it: close the gap when it grows, hold back when near
   const near = chasing ? 0 : view === 'parent' ? 1.25 : 1.2, far = view === 'parent' ? 2.1 : 1.9;
   tmp.set(b.x - eye.x, 0, b.z - eye.z);
@@ -302,6 +303,28 @@ resize();
 
 const clock = new THREE.Clock();
 window.timeScale = 1;
+
+// still frames for review, local only: ?clip=hug&t=1.7&cam=front|side|back|top|far&dist=1.4
+const qs = new URLSearchParams(location.search);
+if (qs.get('clip')) {
+  document.body.classList.add('still');
+  baby.setWander(false);
+  baby.lookTarget.set(0.4, 1.0, 2.2);
+  baby.update(1 / 60);
+  baby.play(qs.get('clip'));
+  const steps = Math.round(parseFloat(qs.get('t') || '1') * 60);
+  for (let i = 0; i < steps; i++) baby.update(1 / 60);
+  window.timeScale = 0;
+  const b = baby.group.position, yaw = baby.group.rotation.y;
+  const cam = qs.get('cam') || 'front', dist = parseFloat(qs.get('dist') || '1.45');
+  const ang = yaw + { front: 0.3, side: 1.45, back: 2.7, top: 0.2, far: 0.3 }[cam];
+  const h = cam === 'top' ? 1.6 : cam === 'far' ? 1.25 : 0.42;
+  const d = cam === 'far' ? 5 : dist;
+  camera.position.set(b.x + Math.sin(ang) * d, h, b.z + Math.cos(ang) * d);
+  controls.target.set(b.x, 0.3, b.z);
+  controls.update();
+  view = 'still';
+}
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05) * window.timeScale;
   camera.getWorldPosition(baby.lookTarget);

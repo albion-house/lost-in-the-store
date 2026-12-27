@@ -13,6 +13,8 @@ python3 -m http.server 8811 --bind 127.0.0.1
 
 Open <http://127.0.0.1:8811/>. The page loads three.js from jsDelivr, so it needs a network connection.
 
+For a still frame of one clip, add a query: `?clip=hug&t=1.7&cam=front`. `clip` is a clip name, `t` is seconds into it, `cam` is `front`, `side`, `back`, `top` or `far`, and `dist` sets the camera distance in metres. The controls are hidden in a still frame.
+
 ## What is in it
 
 - `baby.js` exports `createBaby(THREE, { bounds, onState })`, which returns `{ group, update(dt), play(name), setWander(on), setChased(on), lookTarget }`. One unit is one metre, y is up, the baby's origin is on the floor and it faces +z. The baby stands 0.72 m tall.
@@ -22,6 +24,6 @@ Open <http://127.0.0.1:8811/>. The page loads three.js from jsDelivr, so it need
 
 ## How the baby is built
 
-The body is a skeleton of 17 joints with smooth rounded meshes on each. The crawl is a gait driven by distance travelled, with the hands placed by two-bone inverse kinematics and the thighs aimed at knees planted on the floor, so the limbs keep pace with the body at any speed. The other clips are keyed poses with eased timing and procedural wobble on top. A change of clip blends from the pose on screen. A spring squashes and stretches the body on landings, and a second spring makes the curl of hair follow through.
+The body is a skeleton of 17 bones under a few smooth skinned shapes: one torso, a diaper, one tube per arm ending in a mitten, one tube per leg, and a plain round head. The crawl is a gait driven by distance travelled, with the hands placed by two-bone inverse kinematics and the thighs aimed at knees planted on the floor, so the limbs keep pace with the body at any speed. The other clips are keyed poses with eased timing and procedural wobble on top. A change of clip blends from the pose on screen. A spring squashes and stretches the body on landings, and a second spring makes the curl of hair follow through.
 
 Imported files and their licenses are in [ASSETS.md](ASSETS.md).

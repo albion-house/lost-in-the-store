@@ -28,58 +28,21 @@ export function createBaby(THREE, opts = {}) {
     back: (u) => 1 + 2.2 * Math.pow(u - 1, 3) + 1.2 * Math.pow(u - 1, 2),
   };
 
-  // ---------- materials ----------
-  const skin = new THREE.MeshPhysicalMaterial({
-    color: 0xe9b392, roughness: 0.55, sheen: 0.7, sheenRoughness: 0.45, sheenColor: 0xff8f7a,
-  });
-  const diaperMat = new THREE.MeshPhysicalMaterial({
-    color: 0xf7f6f2, roughness: 0.92, sheen: 0.5, sheenRoughness: 0.8, sheenColor: 0xffffff,
-  });
-  const tabMat = new THREE.MeshStandardMaterial({ color: 0x7fb7d9, roughness: 0.7 });
-  const hairMat = new THREE.MeshPhysicalMaterial({ color: 0x6b4226, roughness: 0.6, sheen: 0.6, sheenColor: 0xc98a52 });
-  const eyeWhite = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.15, clearcoat: 1 });
-  const pupilMat = new THREE.MeshPhysicalMaterial({ color: 0x2a1a12, roughness: 0.1, clearcoat: 1 });
+  // ---------- materials: soft and matte ----------
+  const skin = new THREE.MeshStandardMaterial({ color: 0xf3c6a5, roughness: 0.66 });
+  const diaperMat = new THREE.MeshStandardMaterial({ color: 0xfbfaf5, roughness: 0.95 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: 0x8b5a33, roughness: 0.85 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x2c1c15, roughness: 0.3 });
   const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const mouthMat = new THREE.MeshStandardMaterial({ color: 0x7a2630, roughness: 0.6 });
-  const tongueMat = new THREE.MeshStandardMaterial({ color: 0xf08a8f, roughness: 0.5 });
-  const lipMat = new THREE.MeshStandardMaterial({ color: 0xb8604f, roughness: 0.6 });
-  const blushMat = new THREE.MeshStandardMaterial({ color: 0xff7f7f, roughness: 0.8, transparent: true, opacity: 0.42, depthWrite: false });
-  const browMat = new THREE.MeshStandardMaterial({ color: 0x7a4e30, roughness: 0.7 });
-
-  // ---------- geometry helpers ----------
-  function ball(r, mat, sx = 1, sy = 1, sz = 1) {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(r, 40, 28), mat);
-    m.scale.set(sx, sy, sz);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    return m;
-  }
-  // A rounded limb from the joint (y = 0) down to y = -len, radius r0 to r1.
-  function taper(r0, r1, len, mat) {
-    const pts = [];
-    for (let i = 0; i <= 10; i++) {
-      const a = (-90 + i * 9) * D;
-      pts.push(new THREE.Vector2(Math.max(1e-4, r1 * Math.cos(a)), -len + r1 * Math.sin(a)));
-    }
-    for (let i = 0; i <= 10; i++) {
-      const a = i * 9 * D;
-      pts.push(new THREE.Vector2(Math.max(1e-4, r0 * Math.cos(a)), r0 * Math.sin(a)));
-    }
-    const m = new THREE.Mesh(new THREE.LatheGeometry(pts, 28), mat);
-    m.castShadow = true;
-    m.receiveShadow = true;
-    return m;
-  }
-  function at(mesh, parent, x, y, z) {
-    mesh.position.set(x, y, z);
-    parent.add(mesh);
-    return mesh;
-  }
+  const mouthMat = new THREE.MeshStandardMaterial({ color: 0x8c3038, roughness: 0.8 });
+  const lipMat = new THREE.MeshStandardMaterial({ color: 0xa8523f, roughness: 0.8 });
+  const blushMat = new THREE.MeshStandardMaterial({ color: 0xff8f86, roughness: 1, transparent: true, opacity: 0.5, depthWrite: false });
+  const browMat = new THREE.MeshStandardMaterial({ color: 0xb07f5a, roughness: 0.9 });
 
   // ---------- skeleton ----------
   const J = {};
   function joint(name, parent, x, y, z) {
-    const o = new THREE.Group();
+    const o = name === 'body' ? new THREE.Group() : new THREE.Bone();
     o.name = name;
     o.position.set(x, y, z);
     parent.add(o);
@@ -89,120 +52,176 @@ export function createBaby(THREE, opts = {}) {
   const group = new THREE.Group();
   group.name = 'baby';
   const body = joint('body', group, 0, 0, 0);
-  joint('hips', body, 0, 0.26, 0);
+  const UA = 0.075, FA = 0.075, TH = 0.085, SH = 0.08, KNEE_R = 0.042, HIP_Y = 0.22;
+  const SHX = 0.085, LEGX = 0.055;
+  joint('hips', body, 0, HIP_Y, 0);
   joint('spine', J.hips, 0, 0.03, 0);
-  joint('chest', J.spine, 0, 0.11, 0);
-  joint('neck', J.chest, 0, 0.085, 0);
-  joint('head', J.neck, 0, 0.025, 0);
-  const UA = 0.09, FA = 0.085, TH = 0.11, SH = 0.1, KNEE_R = 0.045;
+  joint('chest', J.spine, 0, 0.09, 0);
+  joint('neck', J.chest, 0, 0.075, 0);
+  joint('head', J.neck, 0, 0.01, 0);
   for (const [S, s] of [['L', 1], ['R', -1]]) {
-    joint('arm' + S, J.chest, s * 0.092, 0.045, 0);
+    joint('arm' + S, J.chest, s * SHX, 0.035, 0);
     joint('fore' + S, J['arm' + S], 0, -UA, 0);
     joint('hand' + S, J['fore' + S], 0, -FA, 0);
-    joint('leg' + S, J.hips, s * 0.062, -0.02, 0);
+    joint('leg' + S, J.hips, s * LEGX, -0.03, 0);
     joint('shin' + S, J['leg' + S], 0, -TH, 0);
     joint('foot' + S, J['shin' + S], 0, -SH, 0);
   }
   const NAMES = ['hips', 'spine', 'chest', 'neck', 'head',
     'armL', 'foreL', 'handL', 'armR', 'foreR', 'handR',
     'legL', 'shinL', 'footL', 'legR', 'shinR', 'footR'];
+  const BI = {};
+  NAMES.forEach((n, i) => { BI[n] = i; });
+  group.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton(NAMES.map((n) => J[n]));
 
-  // ---------- body meshes ----------
-  // diaper
-  at(ball(0.118, diaperMat, 1.1, 0.9, 1.08), J.hips, 0, -0.004, -0.006);
-  const band = new THREE.Mesh(new THREE.TorusGeometry(0.1, 0.013, 14, 40), diaperMat);
-  band.rotation.x = Math.PI / 2;
-  band.scale.set(1.08, 1, 0.9);
-  band.castShadow = true;
-  at(band, J.hips, 0, 0.062, 0.002);
-  for (const s of [1, -1]) {
-    const tab = ball(0.024, tabMat, 1.35, 0.6, 0.4);
-    tab.rotation.y = s * 0.55;
-    at(tab, J.hips, s * 0.062, 0.057, 0.094);
-  }
-  // belly, chest, neck
-  at(ball(0.106, skin, 1.0, 1.02, 0.98), J.spine, 0, 0.045, 0.012);
-  at(ball(0.0055, lipMat, 1, 1, 0.5), J.spine, 0, 0.052, 0.1155);
-  const chestMesh = at(ball(0.097, skin, 1.06, 0.9, 0.9), J.chest, 0, 0.012, 0.004);
-  at(taper(0.045, 0.05, 0.05, skin), J.neck, 0, 0.04, 0);
-  // limbs
-  for (const [S, s] of [['L', 1], ['R', -1]]) {
-    at(taper(0.042, 0.035, UA, skin), J['arm' + S], 0, 0, 0);
-    at(taper(0.037, 0.03, FA, skin), J['fore' + S], 0, 0, 0);
-    const hand = new THREE.Group();
-    at(ball(0.035, skin, 1.0, 1.08, 0.78), hand, 0, -0.022, 0);
-    at(ball(0.014, skin), hand, -s * 0.004, -0.012, 0.03);
-    J['hand' + S].add(hand);
-    J['hand' + S].userData.mesh = hand;
-    at(taper(0.058, 0.046, TH, skin), J['leg' + S], 0, 0, 0);
-    at(taper(0.047, 0.035, SH, skin), J['shin' + S], 0, 0, 0);
-    at(ball(0.036, skin, 0.95, 0.72, 1.5), J['foot' + S], 0, -0.004, 0.024);
-    for (let i = 0; i < 4; i++) {
-      at(ball(0.0105 - i * 0.001, skin), J['foot' + S], s * (-0.02 + i * 0.0135), -0.004, 0.073 - Math.abs(i - 1) * 0.004);
+  // ---------- body: a few smooth skinned shapes ----------
+  // A surface of revolution around a vertical axis through (ox, oz), from a
+  // smooth profile of [radius, y] points, bound to the skeleton by height.
+  function skinned(profile, ox, oz, mat, weigh, sx = 1, sz = 1) {
+    const curve = new THREE.SplineCurve(profile.map(([r, y]) => new THREE.Vector2(r, y)));
+    const pts = curve.getPoints(56).map((p) => new THREE.Vector2(Math.max(0.0004, p.x), p.y));
+    const geo = new THREE.LatheGeometry(pts, 36);
+    geo.scale(sx, 1, sz);
+    geo.translate(ox, 0, oz);
+    const pos = geo.attributes.position;
+    const idx = new Uint16Array(pos.count * 4), wts = new Float32Array(pos.count * 4);
+    for (let i = 0; i < pos.count; i++) {
+      const [a, b, w] = weigh(pos.getY(i));
+      idx[i * 4] = BI[a]; idx[i * 4 + 1] = BI[b];
+      wts[i * 4] = 1 - w; wts[i * 4 + 1] = w;
     }
+    geo.setAttribute('skinIndex', new THREE.BufferAttribute(idx, 4));
+    geo.setAttribute('skinWeight', new THREE.BufferAttribute(wts, 4));
+    geo.computeVertexNormals();
+    const m = new THREE.SkinnedMesh(geo, mat);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.frustumCulled = false;
+    body.add(m);
+    m.bind(skeleton, new THREE.Matrix4());
+    return m;
   }
-  // head
+  const ramp = (y, y0, y1) => smooth(sat((y - y0) / (y1 - y0)));
+  const H = HIP_Y;
+  // tummy and chest in one piece
+  const torso = skinned(
+    [[0.085, H - 0.01], [0.103, H + 0.04], [0.104, H + 0.09], [0.094, H + 0.14], [0.074, H + 0.185], [0.04, H + 0.208], [0.0005, H + 0.214]],
+    0, 0.004, skin,
+    (y) => (y < H + 0.075 ? ['hips', 'spine', ramp(y, H + 0.005, H + 0.07)] : ['spine', 'chest', ramp(y, H + 0.09, H + 0.15)]), 1, 0.96);
+  // diaper: a plain soft shell
+  skinned(
+    [[0.0005, H - 0.106], [0.06, H - 0.099], [0.104, H - 0.07], [0.121, H - 0.02], [0.119, H + 0.03], [0.112, H + 0.052], [0.104, H + 0.057], [0.097, H + 0.05]],
+    0, 0, diaperMat,
+    (y) => ['hips', 'spine', 0.35 * ramp(y, H + 0.02, H + 0.06)], 1, 1.02);
+  for (const [S, s] of [['L', 1], ['R', -1]]) {
+    // arm: one tube from the shoulder to a mitten
+    const ay = H + 0.03 + 0.09 + 0.035;
+    skinned(
+      [[0.0005, ay - 0.199], [0.022, ay - 0.194], [0.036, ay - 0.172], [0.034, ay - 0.15], [0.029, ay - 0.125], [0.03, ay - 0.075], [0.033, ay - 0.01], [0.027, ay + 0.02], [0.0005, ay + 0.03]],
+      s * SHX, 0, skin,
+      (y) => {
+        const d = ay - y;
+        return d < UA + 0.04 ? ['arm' + S, 'fore' + S, ramp(d, UA - 0.03, UA + 0.03)] : ['fore' + S, 'hand' + S, ramp(d, UA + FA - 0.025, UA + FA)];
+      });
+    // leg: one tube from the hip to the ankle, and a small round foot
+    const ly = H - 0.03;
+    skinned(
+      [[0.0005, ly - 0.178], [0.024, ly - 0.174], [0.035, ly - 0.155], [0.04, ly - 0.12], [0.047, ly - 0.085], [0.052, ly - 0.02], [0.042, ly + 0.02], [0.0005, ly + 0.035]],
+      s * LEGX, 0, skin,
+      (y) => ['leg' + S, 'shin' + S, ramp(ly - y, TH - 0.035, TH + 0.035)]);
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.034, 28, 20), skin);
+    foot.scale.set(1, 0.74, 1.45);
+    foot.position.set(0, 0, 0.02);
+    foot.castShadow = true;
+    J['foot' + S].add(foot);
+  }
+
+  // ---------- head: one plain shape with full cheeks ----------
+  const HR = 0.15, HSY = 0.93;
+  const cheekX = (ny) => 1 + 0.14 * Math.exp(-Math.pow((ny + 0.38) / 0.5, 2));
+  const cheekZ = (ny) => 1 + 0.05 * Math.exp(-Math.pow((ny + 0.38) / 0.5, 2));
+  const headGeo = new THREE.SphereGeometry(HR, 56, 40);
+  {
+    const p = headGeo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const ny = p.getY(i) / HR;
+      p.setXYZ(i, p.getX(i) * cheekX(ny), p.getY(i) * HSY, p.getZ(i) * cheekZ(ny));
+    }
+    headGeo.computeVertexNormals();
+  }
   const head = new THREE.Group();
-  head.position.set(0, 0.1, 0);
+  head.position.set(0, 0.125, 0);
   J.head.add(head);
-  at(ball(0.118, skin, 1.0, 0.97, 1.0), head, 0, 0, 0);
-  for (const s of [1, -1]) {
-    at(ball(0.058, skin, 1, 0.95, 0.95), head, s * 0.064, -0.046, 0.034);     // cheeks
-    at(ball(0.027, skin, 0.5, 1, 0.8), head, s * 0.116, -0.008, -0.004);     // ears
-    const bl = ball(0.021, blushMat, 1, 0.72, 0.3);
-    bl.castShadow = false;
-    bl.rotation.y = s * 0.6;
-    at(bl, head, s * 0.083, -0.04, 0.083);
+  const headMesh = new THREE.Mesh(headGeo, skin);
+  headMesh.castShadow = true;
+  headMesh.receiveShadow = true;
+  head.add(headMesh);
+  // z of the head's front surface at (x, y)
+  function surf(x, y) {
+    const ny = y / (HR * HSY);
+    const x0 = x / cheekX(ny), y0 = ny * HR;
+    return Math.sqrt(Math.max(0, HR * HR - x0 * x0 - y0 * y0)) * cheekZ(ny);
   }
-  at(ball(0.014, skin, 1.1, 0.9, 1), head, 0, -0.018, 0.118);                // nose
+  function part(geo, mat, x, y, lift = 0) {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, surf(x, y) + lift);
+    m.rotation.y = Math.atan2(x, surf(x, y)) * 0.9;
+    m.rotation.x = -Math.atan2(y, surf(x, y)) * 0.6;
+    head.add(m);
+    return m;
+  }
   const eyes = [];
   const brows = [];
   for (const s of [1, -1]) {
-    const eye = new THREE.Group();
-    eye.position.set(s * 0.046, 0.006, 0.099);
-    eye.rotation.y = s * 0.2;
-    head.add(eye);
-    const w = at(ball(0.0285, eyeWhite, 1, 1.08, 0.55), eye, 0, 0, 0);
-    w.castShadow = false;
-    const pupil = new THREE.Group();
-    eye.add(pupil);
-    const p = at(ball(0.0185, pupilMat, 1, 1.05, 0.5), pupil, 0, -0.001, 0.0095);
-    p.castShadow = false;
-    const g = at(new THREE.Mesh(new THREE.SphereGeometry(0.0052, 12, 10), glintMat), pupil, 0.006, 0.007, 0.0185);
-    g.castShadow = false;
-    eyes.push({ eye, pupil });
-    const brow = new THREE.Mesh(new THREE.CapsuleGeometry(0.0042, 0.024, 6, 12), browMat);
-    brow.rotation.z = Math.PI / 2 - s * 0.16;
-    brow.position.set(s * 0.047, 0.052, 0.104);
-    brow.userData = { y: 0.052, rz: brow.rotation.z, s };
-    head.add(brow);
+    const eye = part(new THREE.SphereGeometry(0.0235, 28, 20), eyeMat, s * 0.06, -0.026, -0.004);
+    eye.userData.base = [1, 1.22, 0.42];
+    eye.scale.set(1, 1.22, 0.42);
+    const g = new THREE.Mesh(new THREE.SphereGeometry(0.0072, 12, 10), glintMat);
+    g.position.set(0.007, 0.0075, 0.021);
+    g.scale.set(1, 1 / 1.22, 1 / 0.42 * 0.3);
+    eye.add(g);
+    eyes.push({ eye });
+    const brow = part(new THREE.CapsuleGeometry(0.0042, 0.013, 6, 12), browMat, s * 0.06, 0.03, 0.001);
+    brow.rotation.z = Math.PI / 2 - s * 0.12;
+    brow.userData = { y: 0.03, rz: brow.rotation.z, s };
     brows.push(brow);
+    const bl = part(new THREE.SphereGeometry(0.025, 20, 14), blushMat, s * 0.098, -0.064, -0.002);
+    bl.scale.set(1.1, 0.62, 0.16);
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.03, 20, 14), skin);
+    ear.scale.set(0.45, 1, 0.8);
+    ear.position.set(s * 0.166, -0.03, -0.005);
+    ear.castShadow = true;
+    head.add(ear);
   }
-  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0036, 10, 24, Math.PI), lipMat);
+  const smile = part(new THREE.TorusGeometry(0.013, 0.0032, 10, 20, Math.PI), lipMat, 0, -0.058, 0.0005);
   smile.rotation.z = Math.PI;
-  smile.position.set(0, -0.044, 0.109);
-  smile.rotation.x = 0.35;
-  head.add(smile);
-  const mouth = new THREE.Group();
-  mouth.position.set(0, -0.056, 0.104);
-  mouth.rotation.x = 0.4;
-  head.add(mouth);
-  const mouthIn = at(ball(0.022, mouthMat, 1, 1, 0.45), mouth, 0, 0, 0);
-  mouthIn.castShadow = false;
-  const tongue = at(ball(0.013, tongueMat, 1.1, 0.6, 0.5), mouth, 0, -0.009, 0.006);
-  tongue.castShadow = false;
-  // one curl of hair on top, a springy chain
-  const tuft = [];
-  let tp = head;
-  const tuftR = [0.02, 0.017, 0.014, 0.011, 0.008];
-  for (let i = 0; i < tuftR.length; i++) {
-    const j = new THREE.Group();
-    j.position.set(0, i === 0 ? 0.108 : 0.017, i === 0 ? 0.012 : 0);
-    tp.add(j);
-    at(ball(tuftR[i], hairMat, 1, 1.15, 1), j, 0, 0.006, 0);
-    tuft.push(j);
-    tp = j;
+  const mouth = part(new THREE.SphereGeometry(0.021, 24, 16), mouthMat, 0, -0.071, -0.001);
+  mouth.userData.sx = 1;
+  // one smooth curl of hair on top
+  const curl = new THREE.CatmullRomCurve3([
+    new V3(0, -0.01, 0), new V3(0, 0.028, 0.004), new V3(0.01, 0.055, 0.012), new V3(0.03, 0.066, 0.02), new V3(0.046, 0.052, 0.024), new V3(0.044, 0.036, 0.024),
+  ]);
+  const curlGeo = new THREE.TubeGeometry(curl, 32, 0.0125, 12, false);
+  {
+    const p = curlGeo.attributes.position, c = new V3();
+    for (let i = 0; i < p.count; i++) {
+      const t = Math.floor(i / 13) / 32;
+      curl.getPointAt(t, c);
+      const k = 1 - 0.72 * t * t;
+      p.setXYZ(i, c.x + (p.getX(i) - c.x) * k, c.y + (p.getY(i) - c.y) * k, c.z + (p.getZ(i) - c.z) * k);
+    }
+    curlGeo.computeVertexNormals();
   }
+  const tuftJ = new THREE.Group();
+  tuftJ.position.set(0, HR * HSY - 0.004, 0.012);
+  head.add(tuftJ);
+  const curlMesh = new THREE.Mesh(curlGeo, hairMat);
+  curlMesh.castShadow = true;
+  tuftJ.add(curlMesh);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(0.0125 * 0.28, 10, 8), hairMat);
+  tip.position.copy(curl.getPointAt(1));
+  tuftJ.add(tip);
 
   // ---------- poses ----------
   const _e = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -261,23 +280,23 @@ export function createBaby(THREE, opts = {}) {
     leg: [-126, 40, 0], shin: [62, 0, 0], foot: [0, 0, 0],
   });
   const BEAR = P({
-    pos: [0, 0.212, 0.02], hips: [100, 0, 0], spine: [8, 0, 0], chest: [5, 0, 0], neck: [-42, 0, 0], head: [-30, 0, 0],
-    arm: [-104, 0, 6], fore: [-32, 0, 0], hand: [-55, 0, 0],
-    leg: [-125, 14, 0], shin: [45, 0, 0], foot: [-20, 0, 0],
+    pos: [0, 0.175, 0.02], hips: [95, 0, 0], spine: [0, 0, 0], chest: [0, 0, 0], neck: [-42, 0, 0], head: [-30, 0, 0],
+    arm: [-85, 0, 6], fore: [-55, 0, 0], hand: [-40, 0, 0],
+    leg: [-120, 14, 0], shin: [45, 0, 0], foot: [-20, 0, 0],
   });
   const HALF = P({
-    pos: [0, 0.236, 0.03], hips: [48, 0, 0], spine: [6, 0, 0], chest: [4, 0, 0], neck: [-30, 0, 0], head: [-22, 0, 0],
+    pos: [0, 0.197, 0.03], hips: [48, 0, 0], spine: [6, 0, 0], chest: [4, 0, 0], neck: [-30, 0, 0], head: [-22, 0, 0],
     arm: [-52, 0, 26], fore: [-25, 0, 0], hand: [0, 0, 0],
     leg: [-70, 10, 5], shin: [42, 0, 0], foot: [-20, 0, 0],
   });
   const UP = P({
-    pos: [0, 0.252, 0.03], hips: [-6, 0, 0], spine: [3, 0, 0], chest: [2, 0, 0], neck: [0, 0, 0], head: [-4, 0, 0],
+    pos: [0, 0.215, 0.03], hips: [-6, 0, 0], spine: [3, 0, 0], chest: [2, 0, 0], neck: [0, 0, 0], head: [-4, 0, 0],
     arm: [-18, 0, 64], fore: [-28, 0, 0], hand: [0, 0, 0],
     leg: [-8, 6, 10], shin: [22, 0, 0], foot: [-8, 0, 0],
   });
   const TIP = P({
-    pos: [0, 0.243, 0], hips: [-24, 0, 0], spine: [-6, 0, 0], chest: [0, 0, 0], neck: [10, 0, 0], head: [14, 0, 0],
-    arm: [-125, 0, 48], fore: [-18, 0, 0], hand: [0, 0, 0],
+    pos: [0, 0.208, 0], hips: [-24, 0, 0], spine: [-6, 0, 0], chest: [0, 0, 0], neck: [10, 0, 0], head: [14, 0, 0],
+    arm: [-95, 0, 55], fore: [-18, 0, 0], hand: [0, 0, 0],
     leg: [2, 4, 9], shin: [10, 0, 0], foot: [14, 0, 0],
   });
   const PLOP = P({
@@ -297,7 +316,7 @@ export function createBaby(THREE, opts = {}) {
   });
   const HUG = P({
     pos: [0, 0.1, -0.03], hips: [-10, 0, 0], spine: [4, 0, 0], chest: [0, 0, 0], neck: [-14, 0, 0], head: [-10, 0, 0],
-    arm: [-150, 0, 40], fore: [-14, 0, 0], hand: [0, 0, 0],
+    arm: [-118, 0, 34], fore: [-12, 0, 0], hand: [0, 0, 0],
     leg: [-94, 40, 0], shin: [30, 0, 0], foot: [0, 0, 0],
   });
   const HUG_KEYS = [{ t: 0, p: SIT }, { t: 0.28, p: HUG_CRUNCH }, { t: 0.62, p: HUG, e: 'back' }];
@@ -308,16 +327,16 @@ export function createBaby(THREE, opts = {}) {
   });
   const GIGGLE = P({
     pos: [0, 0.1, -0.04], hips: [-24, 0, 0], spine: [6, 0, 0], chest: [2, 0, 0], neck: [-16, 0, 0], head: [-14, 0, 0],
-    arm: [-48, 0, 44], fore: [-98, 0, 0], hand: [0, 0, 0],
+    arm: [-55, 0, 50], fore: [-95, 0, 0], hand: [0, 0, 0],
     leg: [-104, 30, 0], shin: [40, 0, 0], foot: [0, 0, 0],
   });
   const STARTLED = P({
     pos: [0, 0.12, -0.03], hips: [-16, 0, 0], spine: [-8, 0, 0], chest: [-6, 0, 0], neck: [-6, 0, 0], head: [-10, 0, 0],
-    arm: [-42, 0, 98], fore: [-30, 0, 0], hand: [0, 0, 0],
+    arm: [-50, 0, 78], fore: [-30, 0, 0], hand: [0, 0, 0],
     leg: [-76, 34, 0], shin: [58, 0, 0], foot: [-20, 0, 0],
   });
   const CRAWL = P({
-    pos: [0, 0.15, -0.11], hips: [80, 0, 0], spine: [2, 0, 0], chest: [0, 0, 0], neck: [-42, 0, 0], head: [-30, 0, 0],
+    pos: [0, 0.125, -0.09], hips: [75, 0, 0], spine: [2, 0, 0], chest: [0, 0, 0], neck: [-42, 0, 0], head: [-30, 0, 0],
     arm: [-80, 0, 0], fore: [-10, 0, 0], hand: [-68, 0, 0],
     leg: [-84, 0, 0], shin: [86, 0, 0], foot: [72, 0, 0],
   });
@@ -379,8 +398,8 @@ export function createBaby(THREE, opts = {}) {
     return { z: half - 2 * half * (p - SW) / (1 - SW), lift: 0 };
   }
   function crawlPose(mode, dt) {
-    const L = 0.2 + 0.12 * sat(speed / 1.1);
-    const half = Math.min(0.1, L * (1 - SW) / 2);
+    const L = 0.16 + 0.1 * sat(speed / 1.1);
+    const half = Math.min(0.07, L * (1 - SW) / 2);
     ik.on = true;
     ik.half = half;
     ik.lift = mode === 'calm' ? 0.03 : 0.055;
@@ -392,11 +411,11 @@ export function createBaby(THREE, opts = {}) {
     const hR = Math.sqrt(TH * TH - Math.pow(kR.z * kz, 2));
     const A = (mode === 'calm' ? 8 : mode === 'glee' ? 17 : 12) * go;
     const sway = -A * (kL.z - kR.z) / (2 * half);
-    const roll = Math.atan((hL - hR) / 0.124) / D * 1.2;
+    const roll = Math.atan((hL - hR) / (2 * LEGX)) / D * 1.2;
     copyPose(T, CRAWL);
     T.pos.y = KNEE_R + (hL + hR) / 2 + (mode === 'glee' ? 0.01 * Math.abs(Math.sin(phase * Math.PI * 2)) : 0);
     T.pos.x = -0.012 * go * Math.sin(phase * Math.PI * 2);
-    qe(80 - (mode === 'glee' ? 5 : 0), sway, 0, T.rot.hips);
+    qe(75 - (mode === 'glee' ? 5 : 0), sway, 0, T.rot.hips);
     add(T, 'hips', 0, roll, 0);
     add(T, 'spine', 0, -roll * 0.5, sway * 0.6);
     add(T, 'chest', 0, -roll * 0.6, sway * 0.7);
@@ -428,7 +447,7 @@ export function createBaby(THREE, opts = {}) {
       const k = limbZ('knee' + S, ik.half);
       const leg = J['leg' + S], shin = J['shin' + S];
       leg.getWorldPosition(sPos);
-      tgt.set(s * 0.07, KNEE_R + k.lift * 0.014, T.pos.z - 0.02 + k.z * 0.55);
+      tgt.set(s * 0.065, KNEE_R + k.lift * 0.014, T.pos.z - 0.03 + k.z * 0.55);
       group.localToWorld(tgt);
       dir.subVectors(tgt, sPos).normalize();
       aim(leg, dir, fwd);
@@ -438,7 +457,7 @@ export function createBaby(THREE, opts = {}) {
       const h = limbZ('hand' + S, ik.half);
       const arm = J['arm' + S], fore = J['fore' + S];
       arm.getWorldPosition(sPos);
-      tgt.set(s * 0.1, 0.034 + h.lift * ik.lift, 0.095 + h.z);
+      tgt.set(s * 0.095, 0.036 + h.lift * ik.lift, 0.075 + h.z);
       group.localToWorld(tgt);
       dir.subVectors(tgt, sPos);
       const dist = dir.length();
@@ -772,8 +791,8 @@ export function createBaby(THREE, opts = {}) {
     look.pitch += (look.tPitch - look.pitch) * lk;
     add(T, 'neck', look.pitch * 0.4, look.yaw * 0.45, 0);
     add(T, 'head', look.pitch * 0.6, look.yaw * 0.55, -look.yaw * 0.08);
-    const dart = clamp((look.tYaw - look.yaw) * 0.00016, -0.0075, 0.0075);
-    const dartY = clamp(-(look.tPitch - look.pitch) * 0.00012, -0.004, 0.004);
+    // the big head lags behind the body
+    add(T, 'neck', clamp(tuftS.ax, -1, 1) * 9, 0, clamp(tuftS.az, -1, 1) * 9);
 
     for (const n of NAMES) J[n].quaternion.copy(T.rot[n]);
     J.hips.position.copy(T.pos);
@@ -801,7 +820,6 @@ export function createBaby(THREE, opts = {}) {
     sq.s += sq.v * dt;
     sq.s = clamp(sq.s, -0.3, 0.3);
     body.scale.set(1 - sq.s * 0.55, 1 + sq.s, 1 - sq.s * 0.55);
-    chestMesh.scale.set(1.06, 0.9, 0.9 * (1 + 0.035 * Math.sin(time * 2.6)));
 
     // face
     const fk = 1 - Math.exp(-dt * 16);
@@ -813,18 +831,17 @@ export function createBaby(THREE, opts = {}) {
     face.blink = Math.max(0, face.blink - dt);
     const lid = face.blink > 0 ? 0.08 : 1;
     for (const e of eyes) {
-      e.eye.scale.set(1 + (face.eye - 1) * 0.35, Math.max(0.08, face.eye * lid), 1);
-      e.pupil.position.set(dart, dartY, 0);
+      const b = e.eye.userData.base;
+      e.eye.scale.set(b[0] * (1 + (face.eye - 1) * 0.3), b[1] * Math.max(0.1, face.eye * lid), b[2]);
     }
     for (const b of brows) {
       b.position.y = b.userData.y + face.brow * 0.011;
       b.rotation.z = b.userData.rz - b.userData.s * face.brow * 0.14;
     }
     const mo = face.mouth;
-    mouth.scale.set(0.75 + 0.45 * mo, Math.max(0.001, mo * 1.05), 1);
-    mouth.visible = mo > 0.06;
-    smile.visible = mo < 0.3;
-    smile.scale.setScalar(1 + mo * 0.5);
+    mouth.scale.set(0.8 + 0.3 * mo, Math.max(0.001, mo * 0.9), 0.3);
+    mouth.visible = mo > 0.08;
+    smile.visible = mo < 0.25;
 
     // hair tuft follows through
     J.head.getWorldPosition(v1);
@@ -839,10 +856,8 @@ export function createBaby(THREE, opts = {}) {
       tuftS.ax = clamp(tuftS.ax + tuftS.vx * dt, -1.2, 1.2);
       tuftS.az = clamp(tuftS.az + tuftS.vz * dt, -1.2, 1.2);
     }
-    for (let i = 0; i < tuft.length; i++) {
-      tuft[i].rotation.x = (i === 0 ? 0.25 : 0.5) + tuftS.ax * (0.35 + i * 0.12);
-      tuft[i].rotation.z = tuftS.az * (0.35 + i * 0.12);
-    }
+    tuftJ.rotation.x = tuftS.ax * 0.9;
+    tuftJ.rotation.z = tuftS.az * 0.9;
 
     if (done) next();
   }
