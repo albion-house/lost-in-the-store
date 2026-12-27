@@ -19,6 +19,7 @@ For a still frame of one clip, add a query: `?clip=hug&t=1.7&cam=front`. `clip` 
 
 - `baby.js` exports `createBaby(THREE, { bounds, onState })`, which returns `{ group, update(dt), play(name), setWander(on), setChased(on), lookTarget }`. One unit is one metre, y is up, the baby's origin is on the floor and it faces +z. The baby stands 0.72 m tall.
 - Clips for `play()`: `crawl`, `sit`, `stand`, `hug`, `giggle`, `startle`, `escape`.
+- `setViewer(position)` takes the camera's position vector, so an eye that has turned past the head's edge is hidden.
 - `lookTarget` is a world position. The baby looks at it in the hug, flees from it in the startled scoot, and steers away from it in the escape while `setChased(true)`.
 - `index.html` is the stage: a play rug, lights, four camera views, a button per clip, and a hold-to-chase control that walks the parent's camera at the baby.
 

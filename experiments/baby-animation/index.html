@@ -224,6 +224,7 @@ function setView(v) {
   for (const btn of document.querySelectorAll('#views button')) btn.setAttribute('aria-pressed', String(btn.dataset.view === v));
 }
 window.setView = setView;
+baby.setViewer(camera.position);
 function follow(dt) {
   const b = baby.group.position;
   if (view === 'orbit') {

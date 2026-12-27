@@ -199,17 +199,44 @@ export function createBaby(THREE, opts = {}) {
     head.add(m);
     return m;
   }
+  // A half-ring band with round ends, lying on the head's surface: up = an arch, else a smile.
+  function arcDecal(cx, cy, rad, half, sy, mat, off, up) {
+    const g = new THREE.Group();
+    g.position.set(cx, cy, 0);
+    head.add(g);
+    const n = 28, m = 4, v = [], idx = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n * Math.PI;
+      for (let j = 0; j <= m; j++) {
+        const r = rad + half * (j / m * 2 - 1), k = 1 - Math.pow(j / m * 2 - 1, 2);
+        const x = r * Math.cos(t), y = (up ? 1 : -1) * r * Math.sin(t) * sy;
+        v.push(x, y, surf(cx + x, cy + y) + off * (0.5 + 0.5 * k));
+      }
+    }
+    for (let i = 0; i < n; i++) {
+      for (let j = 0; j < m; j++) {
+        const a = i * (m + 1) + j, b = a + m + 1;
+        if (up) idx.push(a, a + 1, b + 1, a, b + 1, b); else idx.push(a, b + 1, a + 1, a, b, b + 1);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    g.add(new THREE.Mesh(geo, mat));
+    for (const e of [1, -1]) g.attach(decal(cx + e * rad, cy, half, half, mat, off));
+    return g;
+  }
   const eyes = [];
   for (const s of [1, -1]) {
     const eye = decal(s * 0.062, -0.026, 0.027, 0.0325, eyeMat, 0.0035);
     const g = decal(s * 0.062 + 0.008, -0.026 + 0.01, 0.0085, 0.0085, glintMat, 0.0048);
     eye.attach(g);
     // closed and laughing eyes: one thick arc as wide as the open eye
-    const arc = part(new THREE.TorusGeometry(0.024, 0.0075, 12, 24, Math.PI), eyeMat, s * 0.062, -0.038, -0.004);
-    arc.scale.set(1, 0.8, 0.45);
+    const arc = arcDecal(s * 0.062, -0.038, 0.022, 0.0068, 0.8, eyeMat, 0.0035, true);
     arc.visible = false;
-    eyes.push({ eye, arc });
-    decal(s * 0.102, -0.068, 0.028, 0.016, blushMat, 0.0015);
+    eyes.push({ eye, arc, n: new V3(s * 0.42, -0.15, 0.9).normalize(), c: new V3(s * 0.062, -0.026, 0.14) });
+    decal(s * 0.092, -0.068, 0.023, 0.015, blushMat, 0.0015);
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.03, 20, 14), skin);
     ear.scale.set(0.45, 1, 0.8);
     ear.position.set(s * 0.166, -0.03, -0.005);
@@ -217,9 +244,7 @@ export function createBaby(THREE, opts = {}) {
     head.add(ear);
   }
   // three mouths: a closed smile, a wide open smile, a small round "o"
-  const smile = part(new THREE.TorusGeometry(0.017, 0.0048, 10, 22, Math.PI), lipMat, 0, -0.06, -0.003);
-  smile.rotation.z = Math.PI;
-  smile.scale.set(1, 0.8, 0.35);
+  const smile = arcDecal(0, -0.056, 0.016, 0.0042, 0.75, lipMat, 0.0025, false);
   const mouth = part(new THREE.SphereGeometry(0.03, 28, 14, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mouthMat, 0, -0.058, -0.002);
   const tongue = new THREE.Mesh(new THREE.SphereGeometry(0.014, 16, 12), tongueMat);
   tongue.position.set(0, -0.021, 0.006);
@@ -360,8 +385,8 @@ export function createBaby(THREE, opts = {}) {
     leg: [-104, 30, 0], shin: [40, 0, 0], foot: [0, 0, 0],
   });
   const STARTLED = P({
-    pos: [0, 0.12, -0.03], hips: [-16, 0, 0], spine: [-8, 0, 0], chest: [-6, 0, 0], neck: [-6, 0, 0], head: [-10, 0, 0],
-    arm: [-50, 0, 78], fore: [-30, 0, 0], hand: [0, 0, 0],
+    pos: [0, 0.12, -0.03], hips: [-8, 0, 0], spine: [-4, 0, 0], chest: [-2, 0, 0], neck: [-6, 0, 0], head: [-8, 0, 0],
+    arm: [-112, 0, 42], fore: [-25, 0, 0], hand: [0, 0, 0],
     leg: [-76, 34, 0], shin: [58, 0, 0], foot: [-20, 0, 0],
   });
   const CRAWL = P({
@@ -793,10 +818,26 @@ export function createBaby(THREE, opts = {}) {
     setState('crawl');
   }
 
+  // An eye that has turned past the head's edge, as the viewer sees it, is hidden, not shown as a sliver.
+  let viewer = null;
+  function cull() {
+    if (viewer) head.getWorldQuaternion(q1);
+    for (const e of eyes) {
+      let seen = true;
+      if (viewer) {
+        head.localToWorld(v1.copy(e.c));
+        v2.subVectors(viewer, v1).normalize();
+        seen = v3.copy(e.n).applyQuaternion(q1).dot(v2) > 0.34;
+      }
+      e.eye.visible = !e.shut && seen;
+      e.arc.visible = !!e.shut && seen;
+    }
+  }
+
   // ---------- per-frame ----------
   function update(dtRaw) {
     const dt = Math.min(dtRaw, 0.05);
-    if (dt <= 0) return;
+    if (dt <= 0) { cull(); return; }
     time += dt;
     st += dt;
     body.scale.set(1, 1, 1);
@@ -863,9 +904,9 @@ export function createBaby(THREE, opts = {}) {
     const open = clamp(face.eye, 0.9, 1.25);
     for (const e of eyes) {
       e.eye.scale.set(1 + (open - 1) * 0.6, open, 1);
-      e.eye.visible = !shut;
-      e.arc.visible = shut;
+      e.shut = shut;
     }
+    cull();
     const mo = face.mouth, oo = face.o;
     mouth.visible = mo > 0.15 && oo < 0.5;
     mouth.scale.set(0.75 + 0.25 * mo, 0.25 + 0.6 * mo, 0.22);
@@ -905,6 +946,7 @@ export function createBaby(THREE, opts = {}) {
       setState(name);
     },
     setChased(on) { chased = !!on; },
+    setViewer(v) { viewer = v; },
     setWander(on) { wander = !!on; if (wander && cur) lastKind = 'special'; },
     get wander() { return wander; },
     get state() { return cur ? cur.name : ''; },
