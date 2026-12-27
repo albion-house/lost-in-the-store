@@ -1,12 +1,14 @@
 import qr from 'qrcode-generator'
 import { draw, person } from './art.js'
 import { directions } from './map.js'
+// The Site or the artifact, whichever this build names.
+import * as platform from '#platform'
 
 const $ = s => document.querySelector(s)
-const params = new URLSearchParams(location.search)
+const at = platform.where()
 const tv =
-  params.has('tv') ||
-  (!params.has('join') &&
+  at.tv ||
+  (!at.join &&
     !matchMedia('(max-width: 720px), (pointer: coarse) and (max-width: 1000px)')
       .matches)
 const status = $('#status')
@@ -21,7 +23,7 @@ let socket,
   moved = 0,
   won = false
 const send = data => {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(data)
+  if (socket?.readyState === 1) socket.send(data)
 }
 // One heading moves at one pace, whether it comes from the stick, a button
 // or a key. A button or key steps at once, so no tap is lost. A dragged stick
@@ -99,12 +101,7 @@ function connect(code) {
   clearTimeout(retry)
   $('form').hidden = true
   status.textContent = 'Connecting…'
-  const ws = (socket = new WebSocket(
-    (location.protocol === 'https:' ? 'wss://' : 'ws://') +
-      location.host +
-      '/ws/' +
-      code
-  ))
+  const ws = (socket = platform.connect(code))
   let received = Date.now(),
     failed = false
   ws.onopen = () => {
@@ -135,7 +132,7 @@ function connect(code) {
     $('#win').hidden = true
     ws.close()
     if (tv) {
-      history.replaceState(null, '', '/?tv')
+      platform.show('tv')
       status.textContent = 'Room closed. Refresh for a new code.'
     } else {
       last = null
@@ -154,14 +151,13 @@ function connect(code) {
 }
 async function host() {
   $('#tv').hidden = false
-  let code = params.get('tv')
+  let code = at.tv && at.code
   if (!/^\d{6}$/.test(code)) {
     try {
-      const response = await fetch('/rooms', { method: 'POST' })
-      const room = await response.json()
+      const room = await platform.create()
       code = room.code
       localStorage.setItem('host-' + code, room.host)
-      history.replaceState(null, '', '/?tv=' + code)
+      platform.show('tv', code)
     } catch {
       status.textContent = 'Opening the store…'
       return setTimeout(host, 1800)
@@ -169,13 +165,13 @@ async function host() {
   }
   $('#code').textContent = code
   const image = qr(0, 'M')
-  image.addData(location.origin + '/?join=' + code)
+  image.addData(platform.link(code))
   image.make()
   $('#qr').innerHTML = image.createSvgTag(6, 24)
   connect(code)
 }
 function join(code) {
-  history.replaceState(null, '', '/?join=' + code)
+  platform.show('join', code)
   connect(code)
 }
 if (tv) host()
@@ -185,7 +181,7 @@ else {
     e.preventDefault()
     join($('#room').value)
   }
-  if (/^\d{6}$/.test(params.get('join'))) join(params.get('join'))
+  if (at.join && /^\d{6}$/.test(at.code)) join(at.code)
   const stick = $('#stick')
   const aim = e => {
     const box = stick.getBoundingClientRect()

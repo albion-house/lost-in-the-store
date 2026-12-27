@@ -1,0 +1,19 @@
+{
+  "title": "Find the Baby",
+  "url": "https://claude.ai/artifact/Tj8d3jm3vn8M6ndrAavqpY",
+  "slug": "d86f8a58-d601-4fd4-ac3d-142c549cd0bd",
+  "files": [
+    "index.html",
+    "game.js",
+    "style.css",
+    "changelog.html"
+  ],
+  "capabilities": {
+    "db": {},
+    "room": {
+      "topics": {
+        "step": "interact"
+      }
+    }
+  }
+}

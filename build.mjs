@@ -1,7 +1,7 @@
 import {build} from 'esbuild'
 import {mkdir,copyFile} from 'node:fs/promises'
 const out = 'dist/chatgpt'
-const client = await build({entryPoints:['src/client.js'],bundle:true,write:false,minify:true})
+const client = await build({entryPoints:['src/client.js'],bundle:true,write:false,minify:true,alias:{'#platform':'./src/platform/site.js'}})
 await build({
   entryPoints:['src/worker.js'], outfile:'site/dist/server/index.js',
   format:'esm', bundle:true, loader:{'.html':'text','.css':'text'},
