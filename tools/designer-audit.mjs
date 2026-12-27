@@ -47,8 +47,11 @@ export function auditFloor({ colliders, store = STORE, starts = STARTS, roomFor 
       if (!Number.isFinite(x) || !Number.isFinite(z) ||
           x < 0 || x > store.w || z < 0 || z > store.d)
         throw Error('Out-of-bounds ' + role + ' start')
+      // Validate the actual pose before snapping to the sampling lattice. A
+      // blocked off-grid start can otherwise round to a free cell.
+      if (blocked(colliders, body, x, z)) throw Error('Blocked ' + role + ' start')
       const i = Math.round(z / step) * w + Math.round(x / step)
-      if (!free[i]) throw Error('Blocked ' + role + ' start')
+      if (!free[i]) throw Error('Rounded ' + role + ' start is blocked on the audit grid')
       if (!seen[i]) { seen[i] = 1; queue.push(i) }
     }
     if (!queue.length) throw Error('No design starts for ' + role)
