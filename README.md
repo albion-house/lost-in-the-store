@@ -11,12 +11,13 @@ second moves Baby. Push the joystick up to walk and sideways to turn; a
 harder push is faster. The cross of arrow buttons under it, and the arrow
 keys, do the same. Baby fits through crawl holes, under tables and racks and
 behind the sofa, where Parent cannot. Get within arm's reach, with no wall
-between, and all three screens say **Found each other!** Press **Play again**
+between, and all three screens say **Found each other!** while the TV shows
+one picture of Parent scooping Baby up. Press **Play again**
 on any screen for new starting places. Both phones stay paired and keep their
 roles. **Fullscreen** fills the TV. **Classic store** on the TV opens the tile
 store from 0.2.0 at /classic.
 
-Every screen shows the version, such as 0.4.0 · Characters, linked to the
+Every screen shows the version, such as 0.5.0 · Big Hug, linked to the
 [changelog](src/changelog.html) the Site serves at /changelog.
 [version.js](src/version.js) names the release.
 

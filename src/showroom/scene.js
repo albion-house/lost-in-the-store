@@ -13,6 +13,7 @@ import kit from 'kit:index'
 import colliders from 'kit:colliders'
 import { buildShowroom, footprint, roomAt, STORE } from './kit.js'
 import { advance, bodies } from './sim.js'
+import { blocked } from './kit.js'
 import { createBaby, createParent } from './people.js'
 
 const PAL = {
@@ -255,13 +256,35 @@ export async function open({ canvas, pack, where, marks, progress }) {
     return c
   }
 
+  // The reunion: one camera for the whole screen, on both of them.
+  const shot = new THREE.PerspectiveCamera(42, 1, 0.05, 80)
+  shot.layers.enable(1); shot.layers.enable(2)
+  let since = 0
+  // A place to film Parent from: in front if the room allows, and as far
+  // back as it allows, with nothing taller than a table in between.
+  function film(parent) {
+    let best
+    for (const far of [3.2, 2.6, 2, 1.5])
+      for (const side of [0.5, -0.5, 1.1, -1.1, 0, 1.9, -1.9, Math.PI]) {
+        const a = parent.a + side
+        let clear = true
+        for (let d = 0.4; d <= far + 0.3 && clear; d += 0.1)
+          clear = !blocked(colliders.filter(c => c.y1 > 1.1), { r: 0.05, h: 1.2 }, parent.x + Math.sin(a) * d, parent.z + Math.cos(a) * d)
+        if (clear) return [a, far]
+        best ??= [a, 1.2]
+      }
+    return best
+  }
+  // A roof the baby cannot sit up under: a crawl hole, the tunnel, a table.
+  const low = (x, z) => colliders.some(c => c.y0 >= 0.45 && c.y0 < 0.7 && x > c.x0 - 0.15 && x < c.x1 + 0.15 && z > c.z0 - 0.15 && z < c.z1 + 0.15)
+
   const turn = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
   // Where the Worker's last answer puts a player this instant.
   const predicted = p => {
     const [x, z, a, steer, forward, left] = p.said
     return advance(colliders, bodies[p.who], [x, z, a], steer, forward, Math.min((performance.now() - p.heard) / 1000, left))
   }
-  const v3 = new THREE.Vector3()
+  const v3 = new THREE.Vector3(), q4 = new THREE.Quaternion()
   function mark(el, viewer, target, x0, w, h) {
     v3.set(target.x, target.top, target.z).project(viewer.cam)
     let sx = v3.x, sy = v3.y
@@ -305,14 +328,39 @@ export async function open({ canvas, pack, where, marks, progress }) {
       const place = () => { p.body.group.position.set(p.x, 0, p.z); p.body.group.rotation.y = p.a }
       const other = people[p.who === 'a' ? 1 : 0]
       p.body.toward.set(other.x, other.top * 0.7, other.z)
+      // Found: Parent turns to the baby, and Baby goes where Parent's arms are.
+      if (won && p.who === 'a') p.a += turn(p.a, Math.atan2(other.x - p.x, other.z - p.z)) * Math.min(1, dt * 8)
       p.body.found(won)
       place()
-      p.body.walk((ahead ? 1 : -1) * moved / Math.max(dt, 1e-3), dt)
+      const held = won && p.who === 'b' && other.body.carry
+      p.body.walk((ahead ? 1 : -1) * moved / Math.max(dt, 1e-3), dt, held || low(p.x, p.z))
       place()
+      if (held) {
+        held.updateWorldMatrix(true, false)
+        const ease = Math.min(1, since * 2.5)
+        p.body.group.position.lerp(held.getWorldPosition(v3), ease)
+        p.body.group.quaternion.slerp(held.getWorldQuaternion(q4), ease)
+      }
       const baby = p.who === 'b'
       const wob = baby ? Math.sin(p.bob * 9) * 0.014 : Math.sin(p.bob * 4.4) * 0.022
       p.cam.position.set(p.x + Math.sin(p.a) * p.lead, p.eye + wob, p.z + Math.cos(p.a) * p.lead)
       p.cam.rotation.set(p.pitch, p.a + Math.PI, baby ? Math.sin(p.bob * 4.5) * 0.02 : 0)
+    }
+    since = won ? since + dt : 0
+    canvas.dataset.shot = won ? 'reunion' : 'split'
+    canvas.dataset.baby = people[1].body.pose
+    if (won) {
+      const parent = people[0]
+      if (since === dt) shot.userData.from = film(parent)
+      const [a, far] = shot.userData.from
+      // Start close and draw back as Parent stands up with the baby.
+      const back = far * (0.62 + 0.38 * Math.min(1, since / 2.2))
+      shot.position.set(parent.x + Math.sin(a) * back, 1.25, parent.z + Math.cos(a) * back)
+      shot.lookAt(parent.x, 0.6 + 0.5 * Math.min(1, since / 2.2), parent.z)
+      shot.aspect = w / h; shot.updateProjectionMatrix()
+      renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h)
+      renderer.render(scene, shot)
+      return
     }
     people.forEach((p, i) => {
       const x = i ? w - half : 0
