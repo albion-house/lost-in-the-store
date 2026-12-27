@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Showroom walk</title>
+<meta name="claude:search" content="A split-screen first-person walk through a warm furniture showroom rendered in 3D. The left half is an adult's eye-level view and the right half is a crawling baby's view from the floor. Walk with WASD and the arrow keys, or leave it alone and both cameras stroll on their own. Also a store scene prototype for the game Find the Baby.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    /* One dark stage; two edge-to-edge views; small quiet captions in the lower corners. */
+    --stage: #14110e;
+    --ink: #f4ead9;
+    --ink-soft: rgba(244, 234, 217, 0.72);
+    --seam: #14110e;
+    --accent: #f0b35a;
+    --font-ui: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; margin: 0; background: var(--stage); color: var(--ink); font-family: var(--font-ui); overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .seam { position: fixed; top: 0; bottom: 0; left: 50%; width: 6px; margin-left: -3px; background: var(--seam); }
+  .tag { position: fixed; bottom: 18px; padding: 7px 12px; border-radius: 999px; font-size: 13px; letter-spacing: 0.02em;
+         background: rgba(20, 17, 14, 0.55); color: var(--ink-soft); backdrop-filter: blur(6px); }
+  .tag b { color: var(--ink); font-weight: 600; }
+  .tag.left { left: 18px; }
+  .tag.right { left: calc(50% + 18px); }
+  .tag.credit { right: 18px; font-size: 11px; }
+  @media (max-width: 1100px) { .tag.credit { display: none; } }
+  #loading { position: fixed; inset: 0; display: grid; place-content: center; gap: 14px; text-align: center; background: var(--stage); transition: opacity 0.8s; }
+  #loading.done { opacity: 0; pointer-events: none; }
+  #loading p { margin: 0; font-size: 15px; color: var(--ink-soft); }
+  #bar { width: 220px; height: 3px; background: rgba(244, 234, 217, 0.15); border-radius: 2px; overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
+  #status { font-size: 12px; font-variant-numeric: tabular-nums; }
+  #errors { position: fixed; left: 16px; right: 16px; top: 16px; margin: 0; padding: 12px 14px; max-height: 40%; overflow: auto; white-space: pre-wrap;
+            font: 13px/1.4 ui-monospace, Menlo, monospace; background: #3b1512; color: #ffd9d2; border-radius: 8px; z-index: 5; }
+  @media (prefers-reduced-motion: reduce) { #loading, #bar i { transition: none; } }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div class="seam"></div>
+<div class="tag left"><b>Parent</b> · W A S D</div>
+<div class="tag right"><b>Baby</b> · arrow keys</div>
+<div class="tag credit">Furniture and plants from Poly Haven, CC0 · Velvet sofa © 2021 Wayfair, LLC, CC BY 4.0</div>
+<div id="loading"><p>Opening the showroom</p><div id="bar"><i></i></div><p id="status">Starting</p></div>
+<pre id="errors" hidden></pre>
+<script>
+  // Anything that goes wrong is written onto the page, where a screenshot can show it.
+  (function () {
+    var box = document.getElementById('errors');
+    function say(m) { box.hidden = false; box.textContent += m + '\n'; }
+    addEventListener('error', function (e) { say((e.message || 'Could not load ' + ((e.target && (e.target.src || e.target.href)) || 'a file')) + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '')); }, true);
+    addEventListener('unhandledrejection', function (e) { say('Failed: ' + ((e.reason && (e.reason.message || e.reason.type)) || e.reason)); });
+    window.showStatus = function (m) { document.getElementById('status').textContent = m; };
+  })();
+</script>
+<script type="module" src="main.js"></script>
+</body>
+</html>
