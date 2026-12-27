@@ -1,6 +1,7 @@
 import qr from 'qrcode-generator'
 import { person } from './art.js'
 import { version } from './version.js'
+import { aim } from './stick.js'
 import { breakables } from './showroom/breakables.js'
 
 const $ = s => document.querySelector(s)
@@ -22,29 +23,31 @@ let socket,
   scene,
   beating,
   sent = 0,
-  push = [0, 0, 0],
-  told = '0 0 0',
-  legacy = false,
+  push = [0, 0, 0, 0],
+  told = '0 0 0 0',
+  // How many numbers the Worker answering takes in a push.
+  takes = 4,
   won = false
 const send = data => {
   if (socket?.readyState === WebSocket.OPEN) socket.send(data)
 }
-// Tell the Worker the push now held: turn, forward and strafe, each from -1
-// to 1. The Worker sets the speeds, so a phone can ask for no more than full.
+// Tell the Worker the push now held: turn, forward, strafe and lift (look
+// up or down), each from -1 to 1. The Worker sets the speeds, so a phone can ask for no more than full.
 function tell() {
   clearTimeout(beating)
   const now = Date.now(),
     text = push.map(n => Math.round(n * 100) / 100 || 0).join(' ')
-  const still = text === '0 0 0'
+  const still = text === '0 0 0 0'
   if (still && told === text) return
   // Stopping goes out at once. Everything else waits out the gap.
   const wait = still ? 0 : sent + (text === told ? beat : gap) - now
   if (wait > 0) return (beating = setTimeout(tell, wait))
   sent = now
   told = text
-  // Older Workers accept only turn and forward. Keep those controls usable
-  // during a rollout until the room reconnects to a Worker with strafe.
-  send('m ' + (legacy ? text.slice(0, text.lastIndexOf(' ')) : text))
+  // Older Workers accept only turn and forward, or those and strafe. Keep
+  // those controls usable during a rollout until the room reconnects to a
+  // Worker that takes them all.
+  send('m ' + text.split(' ').slice(0, takes).join(' '))
   if (!still) beating = setTimeout(tell, beat)
 }
 // Looking and moving are held apart, so neither ever changes the other. The
@@ -56,19 +59,18 @@ function hold(held, source, ...amount) {
   held.delete(source)
   if (amount.some(Boolean)) held.set(source, amount)
   if (won) looks.clear(), moves.clear()
-  push = [
-    ...([...looks.values()].pop() ?? [0]),
-    ...([...moves.values()].pop() ?? [0, 0])
-  ]
+  const [turn, lift] = [...looks.values()].pop() ?? [0, 0]
+  push = [turn, ...([...moves.values()].pop() ?? [0, 0]), lift]
   tell()
 }
-// A left turn is positive. Forward and a step to the right are positive.
-const look = (source, turn = 0) => hold(looks, source, turn)
+// A left turn is positive, and so is looking up. Forward and a step to the
+// right are positive.
+const look = (source, turn = 0, lift = 0) => hold(looks, source, turn, lift)
 const move = (source, forward = 0, strafe = 0) => hold(moves, source, forward, strafe)
 // A resting thumb inside the dead zone does nothing. Past it the push grows
 // from nothing, so there is no jump at the edge.
 const past = (size, dead) => Math.max(0, Math.min(1, size) - dead) / (1 - dead)
-const rest = { look: 0.24, move: 0.18 }
+const rest = { move: 0.18 }
 // Let go of everything.
 const resets = []
 function stop() {
@@ -121,7 +123,7 @@ function damage(broke, cost) {
   hush = setTimeout(() => ($('#fell').textContent = ''), 3500)
 }
 function render({ p, online, role, round, won: found, broke = [], cost = 0 }) {
-  legacy = p[0].length < 7
+  takes = p[0].length < 7 ? 2 : p[0].length < 9 ? 3 : 4
   damage(broke, cost)
   if (tv) {
     scene?.hear(p, found, broke)
@@ -331,14 +333,19 @@ else {
     },
     () => move('stick')
   )
-  // The top stick only looks left and right. The turn grows with the square
-  // of the push, so a small push is a fine adjustment.
+  // The top stick looks: sideways turns, and up looks up. stick.js says how
+  // much: a small dead zone, then a smooth answer all the way to the rim.
   thumb(
     $('#look'),
     (e, box) => {
-      const x = Math.max(-1, Math.min(1, ((e.clientX - box.left) / box.width) * 2 - 1))
-      $('#look').style.setProperty('--x', x)
-      look('stick', -Math.sign(x) * past(Math.abs(x), rest.look) ** 2)
+      const x = ((e.clientX - box.left) / box.width) * 2 - 1,
+        y = ((e.clientY - box.top) / box.height) * 2 - 1
+      const size = Math.hypot(x, y) || 1,
+        shown = Math.min(1, size) / size
+      $('#look').style.setProperty('--x', x * shown)
+      $('#look').style.setProperty('--y', y * shown)
+      const [right, down] = aim(x, y)
+      look('stick', -right, -down)
     },
     () => look('stick')
   )
@@ -360,26 +367,28 @@ else {
     button.oncontextmenu = e => e.preventDefault()
   }
   // Keys, for a desk: W A S D or the up and down arrows walk and sidestep,
-  // the left and right arrows or Q and E look.
+  // the left and right arrows or Q and E turn, and R and F look up and down.
   const keys = {
-    w: [0, 1, 0],
-    arrowup: [0, 1, 0],
-    s: [0, -1, 0],
-    arrowdown: [0, -1, 0],
-    a: [0, 0, -1],
-    d: [0, 0, 1],
-    arrowleft: [1, 0, 0],
-    q: [1, 0, 0],
-    arrowright: [-1, 0, 0],
-    e: [-1, 0, 0]
+    w: [0, 1, 0, 0],
+    arrowup: [0, 1, 0, 0],
+    s: [0, -1, 0, 0],
+    arrowdown: [0, -1, 0, 0],
+    a: [0, 0, -1, 0],
+    d: [0, 0, 1, 0],
+    arrowleft: [1, 0, 0, 0],
+    q: [1, 0, 0, 0],
+    arrowright: [-1, 0, 0, 0],
+    e: [-1, 0, 0, 0],
+    r: [0, 0, 0, 1],
+    f: [0, 0, 0, -1]
   }
   const down = new Set()
   const typed = () => {
-    const [turn, forward, strafe] = [0, 1, 2].map(i =>
+    const [turn, forward, strafe, lift] = [0, 1, 2, 3].map(i =>
       [...down].reduce((sum, key) => sum + keys[key][i], 0)
     )
     const size = Math.hypot(forward, strafe) || 1
-    look('key', turn)
+    look('key', turn, lift)
     move('key', forward / size, strafe / size)
   }
   window.onkeydown = e => {

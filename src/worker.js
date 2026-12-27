@@ -1,7 +1,7 @@
 import html from './index.html'
 import css from './style.css'
 import changelog from './changelog.html'
-import { advance, bodies, coast, reunited, starts } from './showroom/sim.js'
+import { advance, bodies, coast, raise, reunited, starts } from './showroom/sim.js'
 import { bill, bumped } from './showroom/breakables.js'
 import classic from './classic/worker.js'
 import pack from 'kit:pack'
@@ -189,7 +189,8 @@ function connect(db, code) {
       // for no longer than the coast, around whatever was in the way.
       const held = { a: JSON.parse(row.ap), b: JSON.parse(row.bp) }
       const stand = {},
-        left = {}
+        left = {},
+        gaze = {}
       // Only the baby's own phone records a fall, as it reports each stretch
       // of crawling, so nothing is missed and nothing is recorded twice.
       const broke = JSON.parse(row.broke || '[]')
@@ -198,8 +199,10 @@ function connect(db, code) {
         .map(entry => entry.slice(entry.indexOf(':') + 1))
       const fell = []
       for (const who of ['a', 'b']) {
-        const [x, z, heading, turn, forward, since, strafe = 0] = held[who]
-        const moving = !row.won && (turn || forward || strafe)
+        // The gaze and the push up or down came last, in 0.8.0: an older row
+        // reads as looking level.
+        const [x, z, heading, turn, forward, since, strafe = 0, looked = 0, lift = 0] = held[who]
+        const moving = !row.won && (turn || forward || strafe || lift)
         const seconds = moving ? Math.min((now - since) / 1000, coast) : 0
         stand[who] = advance(
           colliders,
@@ -211,10 +214,12 @@ function connect(db, code) {
             ? (x, z) => fell.push(...bumped(x, z, [...broke, ...fell]))
             : undefined
         )
+        gaze[who] = raise(looked, lift, seconds)
         left[who] = moving ? coast - seconds : 0
       }
-      // m turn forward strafe. Pages from before 0.7.0 send no strafe.
-      const push = /^m (-?[01](?:\.\d\d?)?) (-?[01](?:\.\d\d?)?)(?: (-?[01](?:\.\d\d?)?))?$/.exec(data)
+      // m turn forward strafe lift. Pages from before 0.7.0 send no strafe,
+      // and pages from before 0.8.0 no lift.
+      const push = /^m (-?[01](?:\.\d\d?)?) (-?[01](?:\.\d\d?)?)(?: (-?[01](?:\.\d\d?)?))?(?: (-?[01](?:\.\d\d?)?))?$/.exec(data)
       let won = Boolean(row.won)
       if (!won && reunited(colliders, stand.a, stand.b)) {
         // Both stop where they met. If either moved since the read, the next
@@ -248,11 +253,11 @@ function connect(db, code) {
       if (seat) {
         if (push && !won) {
           // The push a phone sends holds from now until its next message.
-          const [turn, forward, strafe] = [push[1], push[2], push[3] ?? 0].map(n =>
+          const [turn, forward, strafe, lift] = [push[1], push[2], push[3] ?? 0, push[4] ?? 0].map(n =>
             Math.max(-1, Math.min(1, Number(n)))
           )
-          held[seat] = [...stand[seat], turn, forward, now, strafe]
-          left[seat] = turn || forward || strafe ? coast : 0
+          held[seat] = [...stand[seat], turn, forward, now, strafe, gaze[seat], lift]
+          left[seat] = turn || forward || strafe || lift ? coast : 0
           const { meta } = await db
             .prepare(
               `UPDATE games SET ${seat}time=?, ${seat}p=? WHERE code=? AND expires>?
@@ -273,13 +278,16 @@ function connect(db, code) {
       send({
         role,
         // x, z, heading now, then the push still held (turn, forward), the
-        // seconds it has left, and its strafe.
+        // seconds it has left, its strafe, the gaze now and the push up or
+        // down still held.
         p: ['a', 'b'].map(who => [
           ...stand[who],
           left[who] ? held[who][3] : 0,
           left[who] ? held[who][4] : 0,
           Math.round(left[who] * 1000) / 1000,
-          left[who] ? held[who][6] ?? 0 : 0
+          left[who] ? held[who][6] ?? 0 : 0,
+          gaze[who],
+          left[who] ? held[who][8] ?? 0 : 0
         ]),
         online: [row.atime, row.btime].map(t => now - t < lease),
         round,

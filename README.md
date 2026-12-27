@@ -9,11 +9,12 @@ The store is the Hazelnook showroom in 3D. The TV follows Parent on the
 left and Baby on the right. Press **V** or the TV view button to switch to
 first person and back. The TV remembers the choice for that room.
 The first phone moves Parent and the
-second moves Baby. Each phone has two sticks. The top one looks left and
-right. The bottom one walks any way it is pushed, forward, back, sideways or
+second moves Baby. Each phone has two round sticks. The top one looks:
+sideways turns, and up and down look up and down within limits, with up
+looking up. The bottom one walks any way it is pushed, forward, back, sideways or
 between, without turning; a harder push is faster. The cross of arrow buttons
-beside it walks and sidesteps. At a desk, W A S D walk and the left and right
-arrows look. Screens stay awake while in a room where the browser allows it. Baby fits through crawl holes, under tables and racks and
+beside it walks and sidesteps. At a desk, W A S D walk, the left and right
+arrows turn, and R and F look up and down. Screens stay awake while in a room where the browser allows it. Baby fits through crawl holes, under tables and racks and
 behind the sofa, where Parent cannot. Get within arm's reach, with no wall
 between, and all three screens say **Found each other!** while the TV shows
 one picture of Parent scooping Baby up. Press **Play again**
@@ -21,7 +22,7 @@ on any screen for new starting places. Both phones stay paired and keep their
 roles. **Fullscreen** fills the TV. **Classic store** on the TV opens the tile
 store from 0.2.0 at /classic.
 
-Every screen shows the version, such as 0.7.0 · Two Thumbs, linked to the
+Every screen shows the version, such as 0.8.0 · Look Up, linked to the
 [changelog](src/changelog.html) the Site serves at /changelog.
 [version.js](src/version.js) names the release.
 
@@ -68,9 +69,14 @@ site/dist/server/index.js and the matching dist/chatgpt copy.
 and its DB binding. [worker.js](src/worker.js) accepts WebSocketPair connections.
 
 Only the Worker moves players. A phone sends the push it holds: turn,
-forward and strafe, each from -1 to 1, as `m turn forward strafe`. A page from
-before 0.7.0 sends no strafe and still plays. The Worker sets the speeds: 1.6
-radians a second of turning at most, and one walking speed in every direction,
+forward, strafe and lift (look up or down), each from -1 to 1, as
+`m turn forward strafe lift`. A page from before 0.7.0 sends no strafe, one
+from before 0.8.0 no lift, and both still play; today's page sends an older
+Worker only what it takes. The Worker keeps each player's gaze, from -1 (as
+far down as they may look) to 1, and the TV only tips its cameras by it: the
+camera behind a player stays where it stood. The Worker sets the speeds: 2.2
+radians a second of turning at most, a gaze that goes bottom to top in about
+a second, and one walking speed in every direction,
 so a diagonal is no faster. The room's row in D1 keeps where each player
 stood and that push. For every message the Worker works out where both stand
 now with [sim.js](src/showroom/sim.js), against the collision boxes the build

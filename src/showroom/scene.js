@@ -13,7 +13,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import kit from 'kit:index'
 import colliders from 'kit:colliders'
 import { buildShowroom, footprint, placementCollider, roomAt, STORE } from './kit.js'
-import { advance, bodies } from './sim.js'
+import { advance, bodies, raise } from './sim.js'
 import { blocked } from './kit.js'
 import { best, framing, stand } from './camera.js'
 import { createBaby, createParent } from './people.js'
@@ -266,7 +266,7 @@ export async function open({ canvas, pack, where, marks, progress }) {
     scene.add(p.body.group, p.shadow)
     p.cam.rotation.order = 'YXZ'
     p.frame = framing[p.who]
-    Object.assign(p, { x: 0, z: 0, a: 0, off: [0, 0, 0], bob: 0, said: null, face: 0, yaw: 0, tilt: p.frame.tilt, back: p.frame.far })
+    Object.assign(p, { x: 0, z: 0, a: 0, off: [0, 0, 0], bob: 0, said: null, face: 0, gaze: 0, yaw: 0, tilt: p.frame.tilt, back: p.frame.far })
   }
   people[0].cam.layers.enable(2); people[1].cam.layers.enable(1)
 
@@ -332,6 +332,13 @@ export async function open({ canvas, pack, where, marks, progress }) {
     const [x, z, a, steer, forward, left, strafe = 0] = p.said
     return advance(colliders, bodies[p.who], [x, z, a], [steer, forward, strafe], Math.min((performance.now() - p.heard) / 1000, left))
   }
+  // How far a player looks up or down this instant, from -1 to 1. A Worker
+  // from before 0.8.0 says nothing about it: level.
+  const gazing = p => raise(p.said[7] ?? 0, p.said[8] ?? 0, Math.min((performance.now() - p.heard) / 1000, p.said[5]))
+  // The most a gaze tips each camera, in radians. From behind it only tips
+  // the lens where the camera already stands, so the player stays in the
+  // picture and the camera goes nowhere new.
+  const tips = { eyes: 0.6, behind: { a: 0.24, b: 0.3 } }
   const v3 = new THREE.Vector3(), q4 = new THREE.Quaternion(), eyes = new THREE.Quaternion()
   function mark(el, viewer, target, x0, w, h) {
     v3.set(target.x, target.top, target.z).project(viewer.cam)
@@ -405,13 +412,15 @@ export async function open({ canvas, pack, where, marks, progress }) {
       // height that gives the best view, comes in at once when something
       // would be in the way and drifts back out when the way is clear.
       const f = p.frame
+      // The gaze eases in like the heading, and levels out for the hug.
+      p.gaze += ((won ? 0 : gazing(p)) - p.gaze) * (1 - Math.exp(-dt * 14))
       p.yaw += turn(p.yaw, p.a) * (1 - Math.exp(-dt * 8))
       p.tilt += (best(sight, f, p.x, p.z, p.yaw) - p.tilt) * (1 - Math.exp(-dt * 3.5))
       const [cx, cy, cz, far] = stand(sight, f, p.x, p.z, p.yaw, p.tilt, Math.min(f.far, p.back + dt * 1.8))
       p.back = far
       if (mix < 1) {
         p.cam.position.set(p.x + Math.sin(p.a) * p.lead, p.eye + wob, p.z + Math.cos(p.a) * p.lead)
-        p.cam.rotation.set(p.pitch, p.a + Math.PI, baby ? Math.sin(p.bob * 4.5) * 0.02 : 0)
+        p.cam.rotation.set(p.pitch + p.gaze * tips.eyes, p.a + Math.PI, baby ? Math.sin(p.bob * 4.5) * 0.02 : 0)
         eyes.copy(p.cam.quaternion); v3.copy(p.cam.position)
       }
       if (mix > 0) {
@@ -421,6 +430,7 @@ export async function open({ canvas, pack, where, marks, progress }) {
         p.cam.position.set(cx, cy, cz)
         p.cam.up.set(0, 1, 0)
         p.cam.lookAt(p.x + Math.sin(p.yaw) * lead, f.look, p.z + Math.cos(p.yaw) * lead)
+        p.cam.rotateX(p.gaze * tips.behind[p.who])
         if (mix < 1) { p.cam.position.lerpVectors(v3, p.cam.position, mix); p.cam.quaternion.slerpQuaternions(eyes, p.cam.quaternion, mix) }
       }
       p.cam.fov = p.fov + (f.fov - p.fov) * mix
@@ -430,6 +440,10 @@ export async function open({ canvas, pack, where, marks, progress }) {
     }
     // Where each camera stands, for anyone reading the page.
     canvas.dataset.cams = people.map(p => p.cam.position.toArray().map(n => n.toFixed(2)).join()).join(' ')
+    // How far up or down each player looks, from -1 to 1, as drawn, and how
+    // far above level each camera points, in radians.
+    canvas.dataset.gaze = people.map(p => p.gaze.toFixed(2)).join(' ')
+    canvas.dataset.pitch = people.map(p => Math.asin(-p.cam.matrixWorld.elements[9]).toFixed(2)).join(' ')
     since = won ? since + dt : 0
     props.update(dt)
     canvas.dataset.shot = won ? 'reunion' : 'split'
