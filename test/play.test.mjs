@@ -8,7 +8,8 @@ import jsQR from 'jsqr'
 import { PNG } from 'pngjs'
 import { layout } from '../src/showroom/layout.js'
 import { advance, bodies, reach, reunited, starts } from '../src/showroom/sim.js'
-import { ROUTE, SHORTCUTS, STARTS } from '../src/showroom/kit.js'
+import { ROUTE, SHORTCUTS, STARTS, blocked, BABY } from '../src/showroom/kit.js'
+import { bill, breakables, bumped } from '../src/showroom/breakables.js'
 import { nickname, version } from '../src/version.js'
 
 const label = version + ' · ' + nickname
@@ -140,6 +141,28 @@ test('the Worker walks the route and keeps the shortcuts for the baby', () => {
   assert.deepEqual(advance(colliders, bodies.b, [5, 5, 0], 1, 0, 0.2), [5, 5, 0.5])
 })
 
+test('the baby can reach every breakable thing and bumps each once', () => {
+  assert.ok(breakables.length >= 5)
+  for (const { id, price, near: [x0, z0, x1, z1] } of breakables) {
+    assert.ok(price > 0 && Number.isInteger(price))
+    // Somewhere on its patch of floor the baby can be.
+    let reachable = false
+    for (let x = x0 + 0.05; x < x1; x += 0.1)
+      for (let z = z0 + 0.05; z < z1; z += 0.1)
+        reachable ||= !blocked(colliders, BABY, x, z)
+    assert.ok(reachable, 'the baby cannot touch the ' + id)
+    const [x, z] = [(x0 + x1) / 2, (z0 + z1) / 2]
+    assert.deepEqual(bumped(x, z, []), [id])
+    assert.deepEqual(bumped(x, z, [id]), [])
+    assert.deepEqual(bumped(x0 - 0.01, z, []), [])
+  }
+  // No starting place sets anything off.
+  for (let round = 0; round < STARTS.length; round++)
+    assert.deepEqual(bumped(...starts('123456', round)[1].slice(0, 2), []), [])
+  assert.equal(bill(['plates', 'lamp']), 225)
+  assert.equal(bill([]), 0)
+})
+
 test(
   'TV and two phones walk the showroom to a reunion and play again',
   { timeout: 240000 },
@@ -184,7 +207,7 @@ test(
       await link.waitFor()
       assert.equal(await link.getAttribute('href'), '/changelog#' + version)
     }
-    assert.equal(label, '0.5.0 · Big Hug')
+    assert.equal(label, '0.6.0 · Oops')
     await baby.getByRole('link', { name: label }).tap()
     await baby.waitForURL(url + '/changelog#' + version)
     const entries = await baby.locator('article h2').allInnerTexts()
@@ -348,6 +371,50 @@ test(
     await off()
     await still('a')
 
+    // Baby crawls under the dining table and the plates on it come down.
+    // Every screen shows the same bill.
+    const shows = text =>
+      Promise.all([tv, parent, baby].map(page => page.locator('#damage').filter({ hasText: text }).waitFor()))
+    assert.equal(await tv.locator('#damage').isVisible(), false)
+    if (process.env.PREVIEW) {
+      await stand(code, [22.6, 8.3, 125], [7.9, 6.6, 0])
+      await tv.waitForTimeout(1500)
+      await tv.screenshot({ path: base + '/tv-standing.png' })
+    }
+    await stand(code, [27.3, 4.75, 0], [24.6, 6.2, 0])
+    off = await hold(baby, 0, 1)
+    await tv.locator('#tv[data-broke="plates"]').waitFor({ state: 'attached' })
+    await off()
+    await shows('$96')
+    await tv.locator('#fell').filter({ hasText: 'Stack of dinner plates +$96' }).waitFor()
+    if (process.env.PREVIEW) {
+      await stand(code, [22.6, 8.3, 125], [24.6, 6.4, 0])
+      await tv.waitForTimeout(1500)
+      await tv.screenshot({ path: base + '/tv-plates.png' })
+    }
+    // Staying there, or coming back, does not charge twice.
+    off = await hold(baby, 0, -1)
+    await tv.waitForTimeout(700)
+    await off()
+    await still('b')
+    assert.equal(await tv.locator('#bill').innerText(), '$96')
+    // Parent walking into the floor lamp leaves it standing. Baby topples it,
+    // and the bill adds up.
+    await stand(code, [7.9, 7.0, 0], [25, 3, 0])
+    off = await hold(parent, 0, 1)
+    await tv.waitForFunction(() => Number(document.querySelector('#tv').dataset.a.split(',')[1]) > 8.2)
+    await off()
+    assert.equal(await tv.locator('#tv').getAttribute('data-broke'), 'plates')
+    await stand(code, [27.3, 4.75, 0], [7.9, 7.0, 0])
+    off = await hold(baby, 0, 1)
+    await tv.locator('#tv[data-broke="plates lamp"]').waitFor({ state: 'attached' })
+    await off()
+    await shows('$225')
+    // A reloaded TV still knows the bill.
+    await tv.getByRole('button', { name: 'Reload' }).click()
+    await tv.locator('#damage').filter({ hasText: '$225' }).waitFor()
+    await tv.locator('.where').first().filter({ hasText: /\w/ }).waitFor({ timeout: 60000 })
+
     // Losing focus lets go of a held stick.
     await stand(code, [8.6, 9.0, 180], [8.6, 5.2, 0])
     off = await hold(parent, 0, 1)
@@ -376,6 +443,9 @@ test(
     // The TV shows the two of them in one picture, with the banner in the
     // lower part of the screen, clear of their faces.
     await tv.locator('#view[data-shot="reunion"]').waitFor()
+    // The banner carries the bill.
+    for (const page of [tv, parent, baby])
+      await page.locator('#tab').filter({ hasText: 'Damage: $225' }).waitFor()
     const banner = await tv.locator('#win div').boundingBox()
     assert.ok(banner.y > 900 * 0.6, 'the banner starts at ' + banner.y)
     assert.equal(await tv.locator('section').first().isVisible(), false)
@@ -424,6 +494,10 @@ test(
     await tv.locator('#view[data-tilt="0.00"]').waitFor()
     await tv.waitForTimeout(800)
     assert.equal(await tilt(), 0)
+    // A new round starts with everything standing and nothing owed.
+    assert.equal(await tv.locator('#tv').getAttribute('data-broke'), '')
+    for (const page of [tv, parent, baby])
+      assert.equal(await page.locator('#damage').isVisible(), false)
     assert.equal(await tv.locator('section').first().isVisible(), true)
     const second = starts(code, 1)
     assert.deepEqual(await pose('a'), second[0])

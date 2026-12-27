@@ -17,7 +17,7 @@ on any screen for new starting places. Both phones stay paired and keep their
 roles. **Fullscreen** fills the TV. **Classic store** on the TV opens the tile
 store from 0.2.0 at /classic.
 
-Every screen shows the version, such as 0.5.0 · Big Hug, linked to the
+Every screen shows the version, such as 0.6.0 · Oops, linked to the
 [changelog](src/changelog.html) the Site serves at /changelog.
 [version.js](src/version.js) names the release.
 
@@ -76,6 +76,10 @@ license. [kit.js](src/showroom/kit.js) is the only file that reaches into it.
 [people.js](src/showroom/people.js) hands the scene Parent and Baby: the rigs in
 [parent.js](src/showroom/parent.js) and [baby.js](src/showroom/baby.js), built
 in code with no model files. They animate; the scene places them.
+[breakables.js](src/showroom/breakables.js) lists what the baby can knock over,
+with prices. The Worker records a fall as the baby's phone reports each stretch
+of crawling, and sends every screen the list and the bill.
+[props.js](src/showroom/props.js) draws the tumbles.
 [sitesync.json](sitesync.json) declares no collections because transient room
 state stays in D1.
 

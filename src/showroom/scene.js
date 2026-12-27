@@ -15,6 +15,7 @@ import { buildShowroom, footprint, roomAt, STORE } from './kit.js'
 import { advance, bodies } from './sim.js'
 import { blocked } from './kit.js'
 import { createBaby, createParent } from './people.js'
+import { createProps } from './props.js'
 
 const PAL = {
   oat: '#f1e6d4', cream: '#f7f0e4', hazel: '#7a5239', hazelDark: '#573a29', forest: '#24443a',
@@ -231,6 +232,8 @@ export async function open({ canvas, pack, where, marks, progress }) {
   }))
   placements.forEach(instantiate)
   mergeStatic()
+  const props = createProps(THREE, flat)
+  scene.add(props.group)
 
   // Each player's own body sits on its own layer, so their camera never sees it.
   const people = [
@@ -348,6 +351,7 @@ export async function open({ canvas, pack, where, marks, progress }) {
       p.cam.rotation.set(p.pitch, p.a + Math.PI, baby ? Math.sin(p.bob * 4.5) * 0.02 : 0)
     }
     since = won ? since + dt : 0
+    props.update(dt)
     canvas.dataset.shot = won ? 'reunion' : 'split'
     canvas.dataset.baby = people[1].body.pose
     // How far the drawn baby leans off level, in radians, for anyone reading the page.
@@ -384,8 +388,9 @@ export async function open({ canvas, pack, where, marks, progress }) {
   return {
     // The Worker's answer: for each player x, z, heading, the push still
     // held and the seconds it has left.
-    hear(poses, found = false) {
+    hear(poses, found = false, broke = []) {
       won = found
+      props.set(broke, !people[0].said)
       people.forEach((p, i) => {
         const first = !p.said
         const [sx, sz, sa] = first ? [] : predicted(p)
