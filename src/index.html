@@ -6,16 +6,19 @@
 <body>
 <header><h1>Find the <em>Baby</em></h1></header>
 <main hidden id="tv">
-  <div class="boards">
-    <section><h2>Parent <small id="a">Waiting</small></h2><canvas width="900" height="700" aria-label="Parent view"></canvas></section>
-    <section><h2>Baby <small id="b">Waiting</small></h2><canvas width="900" height="700" aria-label="Baby view"></canvas></section>
+  <div id="stage">
+    <canvas id="view" aria-label="The showroom through Parent’s eyes on the left and Baby’s on the right"></canvas>
+    <section><h2>Parent <small id="a">Waiting</small></h2><span class="where"></span></section>
+    <section><h2>Baby <small id="b">Waiting</small></h2><span class="where"></span></section>
+    <div class="mark"><b>B</b><span></span></div>
+    <div class="mark"><b>P</b><span></span></div>
   </div>
   <div id="ticket">
-    <div id="qr"></div><div><strong>Scan with two phones</strong><br>or enter this code on the same Site</div>
+    <div id="qr"></div><div><strong>Scan with two phones</strong><br>or enter this code on the same Site<br><span id="load">Opening the store…</span></div>
     <output id="code"></output>
   </div>
-  <h2 id="goal" hidden>Meet on the same tile!</h2>
-  <a href="/?join" id="switch">Join by code</a>
+  <h2 id="goal" hidden>Find each other!</h2>
+  <div id="switch"><a href="/?join">Join by code</a><a href="/classic/?tv">Classic store</a></div>
 </main>
 <main id="phone" hidden>
   <form><label for="room">Enter the TV code</label>
@@ -24,10 +27,11 @@
   <div id="controls" hidden>
     <canvas width="130" height="130"></canvas><h2></h2>
     <div id="stick" aria-hidden="true"><i></i></div>
-    Hold and drag to move
+    Push up to walk, sideways to turn
     <div id="pad" role="group" aria-label="Move with buttons">
-      <button aria-label="left">◀</button><button aria-label="up">▲</button>
-      <button aria-label="down">▼</button><button aria-label="right">▶</button>
+      <button aria-label="up">▲</button>
+      <button aria-label="left">◀</button><button aria-label="right">▶</button>
+      <button aria-label="down">▼</button>
     </div>
   </div>
 </main>

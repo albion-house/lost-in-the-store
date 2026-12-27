@@ -6,7 +6,9 @@ import { Miniflare } from 'miniflare'
 import { chromium } from 'playwright'
 import jsQR from 'jsqr'
 import { PNG } from 'pngjs'
-import { directions, distances, generate, legacy, step } from '../src/map.js'
+import { layout } from '../src/showroom/layout.js'
+import { advance, bodies, reach, reunited, starts } from '../src/showroom/sim.js'
+import { ROUTE, SHORTCUTS, STARTS } from '../src/showroom/kit.js'
 import { nickname, version } from '../src/version.js'
 
 const label = version + ' · ' + nickname
@@ -39,79 +41,117 @@ async function party(t) {
     baby = await browser.newPage(phone)
   const errors = []
   for (const page of [tv, parent, baby]) {
-    page.setDefaultTimeout(5000)
+    page.setDefaultTimeout(15000)
     page.on('pageerror', e => errors.push(e.message))
     page.on('websocket', ws =>
-      assert.ok(ws.url().startsWith(url.replace('http', 'ws') + '/ws/'))
+      assert.match(ws.url().slice(url.length - 2), /^(\/classic)?\/ws\/\d{6}$/)
     )
     page.on('console', m => {
       if (m.type() === 'error') console.log(m.text())
     })
   }
-  const board = index => tv.locator('section canvas').nth(index)
-  const at = (index, tile, round) =>
-    tv
-      .locator('section')
-      .nth(index)
-      .locator(
-        `canvas[data-tile="${tile}"]` +
-          (round === undefined ? '' : `[data-round="${round}"]`)
-      )
-      .waitFor()
-  const tile = async index =>
-    Number(await board(index).getAttribute('data-tile'))
-  const store = async () => ({
-    w: Number(await tv.locator('#tv').getAttribute('data-w')),
-    cells: await tv.locator('#tv').getAttribute('data-maze')
-  })
-  const tap = (page, name) =>
-    page.getByRole('button', { name, exact: true }).tap()
-  // The next tile and button on a shortest way to the goal.
-  const toward = ({ w, cells }, from, goal) => {
-    const far = distances(cells, w, goal)
-    const dir = directions.find(
-      dir => far.get(from + step(dir, w)) === far.get(from) - 1
+  // The Worker's last answer to the TV: [x, z, heading] for Parent or Baby.
+  const pose = async who =>
+    (await tv.locator('#tv').getAttribute('data-' + who)).split(',').map(Number)
+  // Stand both players somewhere by writing the room's row, as the Worker does.
+  const stand = async (code, a, b) => {
+    const db = await mf.getD1Database('DB')
+    const text = ([x, z, degrees]) =>
+      JSON.stringify([x, z, degrees * Math.PI / 180, 0, 0, Date.now()])
+    await db
+      .prepare('UPDATE games SET ap=?, bp=? WHERE code=?')
+      .bind(text(a), text(b), code)
+      .run()
+    await tv.waitForFunction(
+      ([a, b]) =>
+        document.querySelector('#tv').dataset.a?.startsWith(a) &&
+        document.querySelector('#tv').dataset.b?.startsWith(b),
+      [a.slice(0, 2).join() + ',', b.slice(0, 2).join() + ',']
     )
-    return [dir, from + step(dir, w)]
   }
-  // Parent walks with the arrow buttons until both stand on one tile.
-  const reunite = async () => {
-    const map = await store()
-    const goal = await tile(1)
-    for (let from = await tile(0); from !== goal; ) {
-      const [dir, next] = toward(map, from, goal)
-      await tap(parent, dir)
-      await at(0, next)
-      from = next
+  // Hold the joystick: x 1 is right, y 1 is up. Returns the release.
+  const hold = async (page, x, y) => {
+    const stick = await page.locator('#stick').boundingBox()
+    const centre = [stick.x + stick.width / 2, stick.y + stick.height / 2]
+    await page.mouse.move(...centre)
+    await page.mouse.down()
+    await page.mouse.move(
+      centre[0] + x * stick.width * 0.45,
+      centre[1] - y * stick.width * 0.45
+    )
+    return () => page.mouse.up()
+  }
+  // The player has stopped: two looks a moment apart agree.
+  const still = async who => {
+    for (let before = await pose(who); ; ) {
+      await tv.waitForTimeout(450)
+      const now = await pose(who)
+      if (now.join() === before.join()) return now
+      before = now
     }
-    for (const page of [tv, parent, baby])
-      await page.getByText('Found each other!').waitFor()
   }
-  return { browser, mf, url, tv, parent, baby, errors, at, tile, store, tap, toward, reunite }
+  const found = state =>
+    Promise.all(
+      [tv, parent, baby].map(page =>
+        page.getByText('Found each other!').waitFor({ state })
+      )
+    )
+  return { browser, mf, url, tv, parent, baby, errors, pose, stand, hold, still, found }
 }
 
-test('every generated store connects and starts far apart', () => {
-  for (let i = 0; i < 300; i++) {
-    const { w, cells, starts } = generate()
-    assert.equal(w, 21)
-    assert.equal(cells.length, 21 * 15)
-    assert.ok(w * 15 > legacy.cells.length * 2)
-    const aisles = [...cells].filter(cell => cell === '.').length
-    const reach = distances(cells, w, starts[0])
-    assert.equal(reach.size, aisles)
-    assert.ok(reach.get(starts[1]) >= w + 15, 'starts ' + reach.get(starts[1]))
-    for (let tile = 0; tile < cells.length; tile++)
-      if (tile < w || tile >= cells.length - w || tile % w % (w - 1) === 0)
-        assert.equal(cells[tile], '#')
+const { colliders } = layout()
+
+test('the Worker walks the route and keeps the shortcuts for the baby', () => {
+  // Hold forward along a straight line for as long as it should take.
+  const walk = (who, [x, z, tx, tz], spare = 0.3) => {
+    const far = Math.hypot(tx - x, tz - z)
+    const [ex, ez] = advance(
+      colliders,
+      bodies[who],
+      [x, z, Math.atan2(tx - x, tz - z)],
+      0,
+      1,
+      far / bodies[who].speed + spare
+    )
+    return Math.hypot(ex - x, ez - z) / far
   }
+  assert.equal(SHORTCUTS.length, 9)
+  for (const { name, path } of SHORTCUTS) {
+    assert.ok(walk('b', path, 0) > 0.97, 'the baby is stopped at the ' + name)
+    assert.ok(walk('a', path) < 0.9, 'the parent gets through the ' + name)
+  }
+  for (let i = 1; i < ROUTE.length; i++)
+    assert.ok(
+      walk('a', [...ROUTE[i - 1], ...ROUTE[i]], 0) > 0.97,
+      'the parent is stopped on route leg ' + i
+    )
+  // Every round starts both players in the open and out of reach.
+  for (let round = 0; round < STARTS.length; round++) {
+    const [a, b] = starts('123456', round)
+    assert.deepEqual(advance(colliders, bodies.a, a, 0, 0.01, 0.02).slice(0, 2).map(Math.round), a.slice(0, 2).map(Math.round))
+    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) > 8)
+    assert.equal(reunited(colliders, a, b), false)
+  }
+  // Arm's reach does not pass through a wall, and does pass under a table.
+  assert.equal(reunited(colliders, [9.6, 5], [10.4, 5]), false)
+  assert.equal(reunited(colliders, [8.2, 5], [8.9, 5]), true)
+  assert.equal(reunited(colliders, [24.6, 6.0], [24.6, 6.8]), true)
+  // A turn with no push spins in place.
+  assert.deepEqual(advance(colliders, bodies.b, [5, 5, 0], 1, 0, 0.2), [5, 5, 0.5])
 })
 
 test(
-  'TV and two phones: joystick, reload, reunion and two more rounds',
-  { timeout: 120000 },
+  'TV and two phones walk the showroom to a reunion and play again',
+  { timeout: 240000 },
   async t => {
-    const { url, tv, parent, baby, errors, at, tile, store, tap, toward, reunite } =
+    const { url, tv, parent, baby, errors, pose, stand, hold, still, found } =
       await party(t)
+    const outside = []
+    for (const page of [tv, parent, baby])
+      page.on('request', r => {
+        if (!r.url().startsWith(url) && !/^(blob|data):/.test(r.url()))
+          outside.push(r.url())
+      })
     await tv.goto(url)
     const png = PNG.sync.read(await tv.locator('#qr svg').screenshot())
     const link = jsQR(new Uint8ClampedArray(png.data), png.width, png.height)
@@ -119,7 +159,6 @@ test(
     const code = await tv.locator('#code').innerText()
     assert.match(code, /^\d{6}$/)
     assert.equal(link, url + '/?join=' + code)
-    if (process.env.PREVIEW) await tv.screenshot({ path: base + '/tv.png' })
     await parent.goto(link)
     await parent.getByText('You’re Parent').waitFor()
     await baby.goto(url)
@@ -127,6 +166,13 @@ test(
     await baby.getByText('Join game').tap()
     await baby.getByText('You’re Baby').waitFor()
     await tv.locator('#goal').waitFor()
+    // The store has drawn: both halves show a room name and a real picture.
+    await tv.locator('.where').first().filter({ hasText: /\w/ }).waitFor({ timeout: 60000 })
+    const picture = PNG.sync.read(await tv.locator('#view').screenshot())
+    const colours = new Set()
+    for (let i = 0; i < picture.data.length; i += 4 * 97)
+      colours.add(picture.data.readUInt32BE(i) >> 12)
+    assert.ok(colours.size > 40, 'the TV drew ' + colours.size + ' colours')
     if (process.env.PREVIEW) {
       await tv.screenshot({ path: base + '/tv-playing.png' })
       await parent.screenshot({ path: base + '/phone.png' })
@@ -138,13 +184,12 @@ test(
       await link.waitFor()
       assert.equal(await link.getAttribute('href'), '/changelog#' + version)
     }
-    // The changelog lists the newest release first. Back returns to the seat.
+    assert.equal(label, '0.3.0 · Showroom')
     await baby.getByRole('link', { name: label }).tap()
     await baby.waitForURL(url + '/changelog#' + version)
     const entries = await baby.locator('article h2').allInnerTexts()
     assert.ok(entries[0].startsWith(label), entries[0])
     assert.ok(entries.at(-1).startsWith('0.1.0'))
-    await baby.locator('[id="' + version + '"]').waitFor()
     await baby.locator('#' + nickname.toLowerCase()).waitFor()
     await baby.getByRole('link', { name: 'Back to the game' }).tap()
     await baby.getByText('You’re Baby').waitFor()
@@ -152,9 +197,8 @@ test(
       JSON.parse(await readFile('package.json', 'utf8')).version,
       version
     )
-    assert.ok(nickname.length <= 15 && nickname.split(' ').length <= 2)
 
-    // The TV fills the screen and comes back.
+    // The TV fills the screen and comes back. Phones have no such button.
     const full = () => tv.evaluate(() => Boolean(document.fullscreenElement))
     await tv.getByRole('button', { name: 'Fullscreen', exact: true }).click()
     await tv.getByRole('button', { name: 'Exit fullscreen' }).waitFor()
@@ -167,82 +211,115 @@ test(
       0
     )
 
-    // A generated store, bigger than the first release's, with distant starts.
-    let map = await store()
-    assert.equal(map.w, 21)
-    assert.equal(map.cells.length, 315)
-    const starts = [await tile(0), await tile(1)]
-    assert.ok(distances(map.cells, map.w, starts[0]).get(starts[1]) >= 36)
-
-    // A shelf stops the arrow buttons. A start at a crossing has none beside it.
-    const wall = directions.find(
-      dir => map.cells[starts[0] + step(dir, map.w)] === '#'
+    // The phone's cross: up above down, left and right on their own sides,
+    // all of it under the joystick.
+    const spot = async name => {
+      const box = await parent
+        .getByRole('button', { name, exact: true })
+        .boundingBox()
+      return [box.x + box.width / 2, box.y + box.height / 2]
+    }
+    const [up, down, left, right] = await Promise.all(
+      ['up', 'down', 'left', 'right'].map(spot)
     )
-    if (wall) {
-      await tap(parent, wall)
-      await tv.waitForTimeout(350)
-      await at(0, starts[0])
-    }
-
-    // Hold the joystick toward the baby. Parent keeps walking until release.
     const stick = await parent.locator('#stick').boundingBox()
-    const centre = [stick.x + stick.width / 2, stick.y + stick.height / 2]
-    const push = async dir => {
-      const [x, y] = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] }[dir]
-      await parent.mouse.move(
-        centre[0] + x * stick.width * 0.4,
-        centre[1] + y * stick.width * 0.4
-      )
-    }
-    // After the stick stops, Parent stands still, somewhere straight along dir.
-    const settled = async (from, dir, knob = '') => {
-      await tv.waitForTimeout(400)
-      const now = await tile(0)
-      await tv.waitForTimeout(600)
-      assert.equal(await tile(0), now, 'still moving after the stick stopped')
-      const steps = (now - from) / step(dir, map.w)
-      assert.ok(Number.isInteger(steps) && steps > 0, from + ' ' + dir + ' ' + now)
-      if (knob !== null)
-        assert.equal(
-          await parent.locator('#stick').evaluate(e => e.style.cssText),
-          knob
-        )
-      return now
-    }
-    const leaves = from =>
-      tv.locator(`section:first-child canvas:not([data-tile="${from}"])`).waitFor()
-    let from = starts[0]
-    let [dir, next] = toward(map, from, starts[1])
-    await parent.mouse.move(...centre)
-    await parent.mouse.down()
-    await tv.waitForTimeout(300)
-    await at(0, from)
-    await push(dir)
-    await leaves(from)
-    // Back to the middle stops Parent without lifting the thumb.
-    await parent.mouse.move(...centre)
-    from = await settled(from, dir, null)
-    // Dragging to a new heading walks again, and letting go stops.
-    ;[dir] = toward(map, from, starts[1])
-    await push(dir)
-    await leaves(from)
-    await parent.mouse.up()
-    from = await settled(from, dir)
+    assert.ok(up[1] > stick.y + stick.height, 'the cross is under the stick')
+    assert.ok(up[1] < left[1] && left[1] < down[1])
+    assert.equal(Math.round(left[1]), Math.round(right[1]))
+    assert.ok(left[0] < up[0] && up[0] < right[0])
+    assert.equal(Math.round(up[0]), Math.round(down[0]))
+    assert.ok(down[1] < 844 - 40, 'the cross fits above the footer')
 
-    // Losing focus stops a held stick too.
-    ;[dir] = toward(map, from, starts[1])
-    await parent.mouse.move(...centre)
+    // Round one starts both where the room's first pair says.
+    const first = starts(code, 0)
+    assert.deepEqual(await pose('a'), first[0])
+    assert.deepEqual(await pose('b'), first[1])
+
+    // Both walk at once, smoothly: many places along the way, none a jump.
+    await stand(code, [8.6, 9.2, 180], [1.2, 15.1, 90])
+    const release = [await hold(parent, 0, 1), await hold(baby, 0, 0.6)]
+    const seen = { a: new Set(), b: new Set() }
+    let before = { a: await pose('a'), b: await pose('b') }
+    for (const until = Date.now() + 1500; Date.now() < until; ) {
+      for (const who of ['a', 'b']) {
+        const now = await pose(who)
+        const step = Math.hypot(now[0] - before[who][0], now[1] - before[who][1])
+        assert.ok(step < 1.3, who + ' jumped ' + step)
+        seen[who].add(now.join())
+        before[who] = now
+      }
+      await tv.waitForTimeout(60)
+    }
+    for (const up of release) await up()
+    assert.ok(seen.a.size >= 4 && seen.b.size >= 4, seen.a.size + ' ' + seen.b.size)
+    let a = await still('a'),
+      b = await still('b')
+    // Parent walked north and Baby crawled east, each straight ahead.
+    assert.ok(a[1] < 8.2 && Math.abs(a[0] - 8.6) < 0.05, 'parent ' + a)
+    assert.ok(b[0] > 1.6 && Math.abs(b[1] - 15.1) < 0.05, 'baby ' + b)
+    assert.ok(!Number.isInteger(a[1]) && !Number.isInteger(b[0]))
+    // A lighter push is a slower walk: Baby covered less than full speed would.
+    assert.ok(b[0] - 1.2 < 1.5 * 1.55 * 0.8, 'baby ' + b)
+
+    // The stick turns: left is counter-clockwise from above, by the amount held.
+    let off = await hold(parent, -1, 0)
+    await tv.waitForFunction(h => Number(document.querySelector('#tv').dataset.a.split(',')[2]) !== h, a[2])
+    await off()
+    const turned = await still('a')
+    assert.deepEqual(turned.slice(0, 2), a.slice(0, 2))
+    assert.notEqual(turned[2], a[2])
+
+    // A wall stops Parent: the west wall of the warehouse, 10 cm thick here.
+    await stand(code, [1.2, 15.1, -90], [25, 3, 0])
+    off = await hold(parent, 0, 1)
+    await tv.waitForTimeout(900)
+    a = await still('a')
+    await off()
+    assert.ok(Math.abs(a[0] - 0.4) < 0.02 && Math.abs(a[1] - 15.1) < 0.02, 'wall ' + a)
+
+    // Furniture stops Parent: the living room sofa. The cross walks here.
+    await stand(code, [4.6, 7.4, 0], [25, 3, 0])
+    await parent.mouse.move(...up)
     await parent.mouse.down()
-    await push(dir)
-    await leaves(from)
+    await tv.waitForTimeout(900)
+    a = await still('a')
+    await parent.mouse.up()
+    assert.ok(a[1] > 7.6 && a[1] < 8.45 && Math.abs(a[0] - 4.6) < 0.02, 'sofa ' + a)
+    // The cross backs away and turns, and arrow keys do the same.
+    await parent.mouse.move(...down)
+    await parent.mouse.down()
+    await tv.waitForFunction(z => Number(document.querySelector('#tv').dataset.a.split(',')[1]) < z - 0.2, a[1])
+    await parent.mouse.up()
+    a = await still('a')
+    await parent.keyboard.down('ArrowRight')
+    await tv.waitForFunction(h => Number(document.querySelector('#tv').dataset.a.split(',')[2]) < h - 0.2, a[2])
+    await parent.keyboard.up('ArrowRight')
+    assert.deepEqual((await still('a')).slice(0, 2), a.slice(0, 2))
+
+    // Baby crawls through the hole from the kitchens to the kids' rooms.
+    await stand(code, [27.3, 4.75, 0], [21.85, 9.2, 0])
+    off = await hold(baby, 0, 1)
+    await tv.waitForFunction(() => Number(document.querySelector('#tv').dataset.b.split(',')[1]) > 11.3)
+    await off()
+    b = await still('b')
+    assert.ok(Math.abs(b[0] - 21.85) < 0.05, 'hole ' + b)
+    // Parent tries the same hole and stays in the kitchens.
+    await stand(code, [21.85, 9.2, 0], [21.85, 11.6, 0])
+    off = await hold(parent, 0, 1)
+    await tv.waitForTimeout(900)
+    a = await still('a')
+    await off()
+    assert.ok(Math.abs(a[1] - 9.6) < 0.02, 'hole ' + a)
+    assert.equal(await tv.getByText('Found each other!').isVisible(), false)
+
+    // Losing focus lets go of a held stick.
+    await stand(code, [8.6, 9.0, 180], [8.6, 5.2, 0])
+    off = await hold(parent, 0, 1)
+    await tv.waitForFunction(() => Number(document.querySelector('#tv').dataset.a.split(',')[1]) < 8.8)
     await parent.evaluate(() => window.dispatchEvent(new Event('blur')))
-    from = await settled(from, dir)
-    await parent.mouse.up()
-
-    // Arrow keys move the baby.
-    ;[dir, next] = toward(map, starts[1], from)
-    await baby.keyboard.press('Arrow' + dir[0].toUpperCase() + dir.slice(1))
-    await at(1, next)
+    a = await still('a')
+    assert.ok(a[1] > 6.5, 'blur ' + a)
+    await off()
 
     // The Reload buttons keep the room, the URL and the roles.
     const token = page =>
@@ -252,81 +329,96 @@ test(
     await parent.getByText('You’re Parent').waitFor()
     assert.equal(parent.url(), link)
     await tv.getByRole('button', { name: 'Reload' }).click()
-    await at(0, from)
-    await at(1, next)
+    await tv.locator('.where').first().filter({ hasText: /\w/ }).waitFor({ timeout: 60000 })
+    assert.deepEqual((await pose('a')).slice(0, 2), a.slice(0, 2))
     assert.equal(tv.url(), url + '/?tv=' + code)
 
-    await reunite()
+    // They walk toward each other and all three screens celebrate.
+    const meet = [await hold(parent, 0, 1), await hold(baby, 0, 1)]
+    await found('visible')
+    for (const up of meet) await up()
+    a = await still('a')
+    b = await still('b')
+    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < reach)
+    // Nobody walks during the hug.
+    off = await hold(parent, 0, -1)
+    await tv.waitForTimeout(700)
+    await off()
+    assert.deepEqual(await pose('a'), a)
 
-    // Play again from a phone: a new store, the same phones and roles.
-    for (const [round, presser, button] of [
-      [1, baby, b => b.tap()],
-      [2, tv, b => b.click()]
-    ]) {
-      const before = map
-      // Another screen that only knows the room code cannot start the round.
-      const stranger = new WebSocket(url.replace('http', 'ws') + '/ws/' + code)
-      const reply = () =>
-        new Promise(resolve =>
-          stranger.addEventListener('message', e => resolve(JSON.parse(e.data)), {
-            once: true
-          })
-        )
-      await new Promise(resolve => stranger.addEventListener('open', resolve))
-      for (const text of ['tv', 'again', 'tv ' + crypto.randomUUID(), 'again']) {
-        stranger.send(text)
-        const seen = await reply()
-        assert.deepEqual([seen.round, seen.a], [round - 1, seen.b])
-      }
-      stranger.close()
-      await button(presser.getByRole('button', { name: 'Play again' }))
-      await tv.locator(`canvas[data-round="${round}"]`).first().waitFor()
-      for (const page of [tv, parent, baby])
-        await page.getByText('Found each other!').waitFor({ state: 'hidden' })
-      map = await store()
-      assert.notEqual(map.cells, before.cells)
-      const a = await tile(0),
-        b = await tile(1)
-      assert.ok(distances(map.cells, map.w, a).get(b) >= 36)
-      await parent.getByText('You’re Parent').waitFor()
-      await baby.getByText('You’re Baby').waitFor()
-      assert.deepEqual([await token(parent), await token(baby)], tokens)
-      assert.equal(tv.url(), url + '/?tv=' + code)
-      assert.equal(parent.url(), link)
-
-      // Reloading after the reset lands in the new round with the same seat.
-      await baby.getByRole('button', { name: 'Reload' }).tap()
-      await baby.getByText('You’re Baby').waitFor()
-      await tv.getByRole('button', { name: 'Reload' }).click()
-      await at(0, a, round)
-      await at(1, b, round)
-      ;[dir, next] = toward(map, b, a)
-      await tap(baby, dir)
-      await at(1, next, round)
-      await reunite()
+    // Another screen that only knows the room code cannot start a round.
+    const stranger = new WebSocket(url.replace('http', 'ws') + '/ws/' + code)
+    const reply = () =>
+      new Promise(resolve =>
+        stranger.addEventListener('message', e => resolve(JSON.parse(e.data)), {
+          once: true
+        })
+      )
+    await new Promise(resolve => stranger.addEventListener('open', resolve))
+    for (const text of ['tv', 'again', 'tv ' + crypto.randomUUID(), 'again', 'm 1 1']) {
+      stranger.send(text)
+      const seen = await reply()
+      assert.deepEqual([seen.round, seen.won], [0, true])
     }
+    stranger.close()
+
+    // Play again from a phone: new starts, the same phones and roles.
+    await tv.waitForTimeout(1100)
+    await baby.getByRole('button', { name: 'Play again' }).tap()
+    await tv.locator('#tv[data-round="1"]').waitFor({ state: 'attached' })
+    await found('hidden')
+    const second = starts(code, 1)
+    assert.deepEqual(await pose('a'), second[0])
+    assert.deepEqual(await pose('b'), second[1])
+    assert.notDeepEqual(second, first)
+    await parent.getByText('You’re Parent').waitFor()
+    await baby.getByText('You’re Baby').waitFor()
+    assert.deepEqual([await token(parent), await token(baby)], tokens)
+    // The new round plays, and the TV that opened the room can start a third.
+    await stand(code, [8.6, 8.0, 180], [8.6, 6.6, 0])
+    off = await hold(baby, 0, 1)
+    await found('visible')
+    await off()
+    await tv.waitForTimeout(1100)
+    await tv.getByRole('button', { name: 'Play again' }).click()
+    await tv.locator('#tv[data-round="2"]').waitFor({ state: 'attached' })
+    await found('hidden')
+
+    assert.deepEqual(outside, [], 'requests left the Site')
     assert.deepEqual(errors, [])
   }
 )
 
 test(
-  'a room from 0.1.0 keeps its store and seats, then plays again',
-  { timeout: 60000 },
+  'a room from 0.2.0 moves into the showroom with its seats',
+  { timeout: 120000 },
   async t => {
-    const { browser, mf, url, tv, parent, baby, errors, at, store, tap } =
-      await party(t)
-    // The live table and a half-played room exactly as 0.1.0 wrote them.
+    const { mf, url, tv, parent, baby, errors, pose, hold, found } = await party(t)
+    // The live table and a half-played room exactly as 0.2.0 wrote them.
     const db = await mf.getD1Database('DB')
     await db.exec(
-      'CREATE TABLE IF NOT EXISTS games(code TEXT PRIMARY KEY, expires INTEGER, a INTEGER, b INTEGER, akey TEXT, bkey TEXT, atime INTEGER DEFAULT 0, btime INTEGER DEFAULT 0)'
+      'CREATE TABLE IF NOT EXISTS games(code TEXT PRIMARY KEY, expires INTEGER, a INTEGER, b INTEGER, akey TEXT, bkey TEXT, atime INTEGER DEFAULT 0, btime INTEGER DEFAULT 0, maze TEXT, w INTEGER, round INTEGER DEFAULT 0, host TEXT)'
     )
     const keys = [crypto.randomUUID(), crypto.randomUUID()]
     await db
       .prepare(
-        'INSERT INTO games(code,expires,a,b,akey,bkey) VALUES(?,?,?,?,?,?)'
+        'INSERT INTO games(code,expires,a,b,akey,bkey,round) VALUES(?,?,?,?,?,?,?)'
       )
-      .bind('123456', Date.now() + 3000000, 42, 44, ...keys)
+      .bind('123456', Date.now() + 3000000, 42, 44, ...keys, 3)
       .run()
+    // A phone still on the 0.2.0 page is told to reload.
+    const old = new WebSocket(url.replace('http', 'ws') + '/ws/123456')
+    t.after(() => old.close())
+    const say = text =>
+      new Promise(resolve => {
+        old.addEventListener('message', e => resolve(JSON.parse(e.data)), {
+          once: true
+        })
+        old.send(text)
+      })
+    await new Promise(resolve => old.addEventListener('open', resolve))
+    assert.equal((await say(keys[0])).role, 'a')
+    assert.deepEqual(await say('up'), { error: 'New version. Press Reload.' })
     const seat = (page, key) =>
       page.addInitScript(
         key => localStorage.setItem('player-123456', key),
@@ -334,74 +426,61 @@ test(
       )
     await seat(parent, keys[0])
     await seat(baby, keys[1])
-    // The TV and phones reconnect before anyone creates a new room.
     await tv.goto(url + '/?tv=123456')
-    await at(0, 42, 0)
-    await at(1, 44, 0)
-    assert.deepEqual(await store(), legacy)
     await baby.goto(url + '/?join=123456')
     await baby.getByText('You’re Baby').waitFor()
     await parent.goto(url + '/?join=123456')
     await parent.getByText('You’re Parent').waitFor()
-    await tap(parent, 'left')
-    await tv.waitForTimeout(350)
-    await at(0, 42)
-    await tap(parent, 'right')
-    await at(0, 43)
-    await tap(baby, 'left')
-    for (const page of [tv, parent, baby])
-      await page.getByText('Found each other!').waitFor()
-    // This TV never held a host key, so only the seated phones offer a reset.
-    assert.equal(await tv.getByRole('button', { name: 'Play again' }).count(), 0)
-    await parent.getByRole('button', { name: 'Play again' }).tap()
-    await tv.locator('canvas[data-round="1"]').first().waitFor()
-    assert.equal((await store()).w, 21)
-    await parent.getByText('You’re Parent').waitFor()
-    await baby.getByText('You’re Baby').waitFor()
-    for (const page of [tv, parent, baby])
-      await page.getByText('Found each other!').waitFor({ state: 'hidden' })
-    // New rooms still open beside the upgraded one.
-    const fresh = await browser.newPage()
-    await fresh.goto(url)
-    await fresh.locator('#code').filter({ hasText: /^\d{6}$/ }).waitFor()
+    await tv.locator('#tv[data-round="3"]').waitFor({ state: 'attached' })
+    assert.deepEqual([await pose('a'), await pose('b')], starts('123456', 3))
+    const off = await hold(baby, 0, 1)
+    await tv.waitForFunction(
+      x => Number(document.querySelector('#tv').dataset.b.split(',')[0]) !== x,
+      (await pose('b'))[0]
+    )
+    await off()
+    await found('hidden')
     assert.deepEqual(errors, [])
   }
 )
 
-test('a 0.1.0 page still plays its room over the same messages', async t => {
-  const { mf, url } = await party(t)
-  const db = await mf.getD1Database('DB')
-  await db.exec(
-    'CREATE TABLE IF NOT EXISTS games(code TEXT PRIMARY KEY, expires INTEGER, a INTEGER, b INTEGER, akey TEXT, bkey TEXT, atime INTEGER DEFAULT 0, btime INTEGER DEFAULT 0)'
-  )
-  await db
-    .prepare('INSERT INTO games(code,expires,a,b) VALUES(?,?,?,?)')
-    .bind('654321', Date.now() + 3000000, 14, 102)
-    .run()
-  // The only messages 0.1.0 sends: tv, a seat key, sync and a direction.
-  const talk = async first => {
-    const ws = new WebSocket(url.replace('http', 'ws') + '/ws/654321')
-    t.after(() => ws.close())
-    const say = text =>
-      new Promise(resolve => {
-        ws.addEventListener('message', e => resolve(JSON.parse(e.data)), {
-          once: true
-        })
-        ws.send(text)
-      })
-    await new Promise(resolve => ws.addEventListener('open', resolve))
-    return [say, await say(first)]
+test(
+  'the classic tile store still plays beside the showroom',
+  { timeout: 120000 },
+  async t => {
+    const { url, tv, parent, baby, errors } = await party(t)
+    await tv.goto(url)
+    await tv.getByRole('link', { name: 'Classic store' }).click()
+    await tv.locator('#code').filter({ hasText: /^\d{6}$/ }).waitFor()
+    const code = await tv.locator('#code').innerText()
+    assert.equal(tv.url(), url + '/classic/?tv=' + code)
+    const png = PNG.sync.read(await tv.locator('#qr svg').screenshot())
+    const link = jsQR(new Uint8ClampedArray(png.data), png.width, png.height)
+      .data
+    assert.equal(link, url + '/classic/?join=' + code)
+    await parent.goto(link)
+    await parent.getByText('You’re Parent').waitFor()
+    await baby.goto(url + '/classic/')
+    await baby.getByLabel('Enter the TV code').fill(code)
+    await baby.getByText('Join game').tap()
+    await baby.getByText('You’re Baby').waitFor()
+    await tv.locator('#goal').waitFor()
+    // An arrow button steps Parent one tile along an aisle.
+    const board = tv.locator('section canvas').first()
+    const w = Number(await tv.locator('#tv').getAttribute('data-w'))
+    const cells = await tv.locator('#tv').getAttribute('data-maze')
+    const from = Number(await board.getAttribute('data-tile'))
+    const [name, to] = [
+      ['up', from - w],
+      ['down', from + w],
+      ['left', from - 1],
+      ['right', from + 1]
+    ].find(([, tile]) => cells[tile] === '.')
+    await parent.getByRole('button', { name, exact: true }).tap()
+    await tv.locator(`section:first-child canvas[data-tile="${to}"]`).waitFor()
+    // The way back to the showroom.
+    await tv.getByRole('link', { name: 'Back to the showroom' }).click()
+    await tv.locator('#view').waitFor()
+    assert.deepEqual(errors, [])
   }
-  const [tv, seen] = await talk('tv')
-  assert.deepEqual([seen.role, seen.a, seen.b], ['tv', 14, 102])
-  const [phone, joined] = await talk(crypto.randomUUID())
-  assert.deepEqual([joined.role, joined.a], ['a', 14])
-  assert.equal((await phone('left')).a, 14)
-  assert.equal((await phone('right')).a, 15)
-  assert.equal((await phone('down')).a, 15)
-  assert.equal((await phone('sync')).a, 15)
-  const after = await tv('sync')
-  assert.deepEqual([after.a, after.b, after.online], [15, 102, [true, false]])
-  // Nobody can restart a round that is still being played.
-  assert.equal((await tv('again')).round, 0)
-})
+)

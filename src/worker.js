@@ -1,7 +1,10 @@
 import html from './index.html'
 import css from './style.css'
 import changelog from './changelog.html'
-import { directions, generate, legacy } from './map.js'
+import { advance, bodies, coast, reunited, starts } from './showroom/sim.js'
+import classic from './classic/worker.js'
+import pack from 'kit:pack'
+import colliders from 'kit:colliders'
 import { nickname, version } from './version.js'
 
 const label = version + ' · ' + nickname
@@ -12,13 +15,28 @@ const assets = {
   ],
   '/changelog': [changelog, 'text/html'],
   '/game.js': [CLIENT, 'text/javascript'],
+  // The TV's 3D scene and the furniture it draws. Phones never ask for them.
+  '/showroom.js': [SCENE, 'text/javascript'],
+  '/kit.pack': [pack, 'application/octet-stream'],
   '/style.css': [css, 'text/css']
 }
 const lease = 12000
 const hour = 3600000
-// Rooms from 0.1.0 can reconnect before anyone creates a new room, so every
-// request path waits for the columns 0.2.0 added.
-const added = ['maze TEXT', 'w INTEGER', 'round INTEGER DEFAULT 0', 'host TEXT']
+// Rooms from an earlier release can reconnect before anyone creates a new
+// room, so every request path waits for the columns added since 0.1.0.
+// ap and bp hold Parent and Baby as [x, z, heading, turn, forward, time]:
+// where they stood at that time and the push their phone held from then on.
+const added = [
+  'maze TEXT',
+  'w INTEGER',
+  'round INTEGER DEFAULT 0',
+  'host TEXT',
+  'ap TEXT',
+  'bp TEXT',
+  'won INTEGER DEFAULT 0'
+]
+const placed = (code, round, now) =>
+  starts(code, round).map(pose => JSON.stringify([...pose, 0, 0, now]))
 let ready
 const upgrade = db =>
   (ready ??= (async () => {
@@ -27,7 +45,7 @@ const upgrade = db =>
         added.join(', ') +
         ')'
     )
-    const check = () => db.prepare('SELECT maze, w, round, host FROM games').first()
+    const check = () => db.prepare('SELECT maze, w, round, host, ap, bp, won FROM games').first()
     try {
       await check()
     } catch {
@@ -46,7 +64,6 @@ const upgrade = db =>
 async function create(db) {
   await upgrade(db)
   const now = Date.now()
-  const store = generate()
   // Only the TV that opened the room, or a seated phone, may start a round.
   const host = crypto.randomUUID()
   await db
@@ -59,9 +76,9 @@ async function create(db) {
     )
     const result = await db
       .prepare(
-        'INSERT OR IGNORE INTO games(code,expires,a,b,maze,w,host) VALUES(?,?,?,?,?,?,?)'
+        'INSERT OR IGNORE INTO games(code,expires,ap,bp,host) VALUES(?,?,?,?,?)'
       )
-      .bind(code, now + hour, ...store.starts, store.cells, store.w, host)
+      .bind(code, now + hour, ...placed(code, 0, now), host)
       .run()
     if (result.meta.changes) return Response.json({ code, host })
   }
@@ -74,7 +91,6 @@ function connect(db, code) {
   ws.accept()
   let role,
     key,
-    sent,
     queue = Promise.resolve(),
     depth = 0
   const send = data => ws.send(JSON.stringify(data))
@@ -88,9 +104,9 @@ function connect(db, code) {
     try {
       await upgrade(db)
       const now = Date.now()
-      const first = sql =>
+      const read = () =>
         db
-          .prepare(sql)
+          .prepare('SELECT * FROM games WHERE code=? AND expires>?')
           .bind(code, now)
           .first()
       let row
@@ -119,67 +135,121 @@ function connect(db, code) {
           }
         }
       }
-      if (role && data === 'again') {
+      if (!role) {
+        return send({
+          error: (await read()) ? 'Both phones are connected' : 'Check the room code'
+        })
+      }
+      // A page from 0.2.0 or earlier steps by tile. It has to load this release.
+      if (/^(up|down|left|right)$/.test(data))
+        return send({ error: 'New version. Press Reload.' })
+      const seat = role === 'tv' ? null : role
+      row ??= await read()
+      if (!row || (seat && row[seat + 'key'] !== key))
+        return send({ error: 'Room closed. Join again.' })
+      // A room an earlier release opened moves into the showroom, seats kept.
+      if (!row.ap) {
+        await db
+          .prepare(
+            'UPDATE games SET ap=?, bp=?, won=0 WHERE code=? AND ap IS NULL'
+          )
+          .bind(...placed(code, row.round || 0, now), code)
+          .run()
+        row = await read()
+      }
+      if (data === 'again' && row.won) {
         // Only a finished round resets, so a second press changes nothing.
         // The phones keep their keys, so they keep their roles. A TV that
         // only knows the room code cannot reset it.
-        const store = generate()
         await db
           .prepare(
-            `UPDATE games SET maze=?, w=?, a=?, b=?, round=COALESCE(round,0)+1, expires=?
-          WHERE code=? AND expires>? AND a=b AND ${
-            role === 'tv' ? 'host' : role + 'key'
+            `UPDATE games SET ap=?, bp=?, won=0, round=COALESCE(round,0)+1, expires=?
+          WHERE code=? AND expires>? AND won=1 AND ${
+            seat ? seat + 'key' : 'host'
           }=?`
           )
           .bind(
-            store.cells,
-            store.w,
-            ...store.starts,
+            ...placed(code, (row.round || 0) + 1, now),
             now + hour,
             code,
             now,
             key
           )
           .run()
-      }
-      if (role === 'tv') {
-        row = await first('SELECT * FROM games WHERE code=? AND expires>?')
-      } else if (!role) {
-        const exists = await first(
-          'SELECT code FROM games WHERE code=? AND expires>?'
-        )
-        return send({
-          error: exists ? 'Both phones are connected' : 'Check the room code'
-        })
-      } else if (!row) {
-        // Check the wall and terminal state in the same write as the step.
-        // The row's own width sets the step, so a reset cannot race a move.
-        const delta = `(CASE ? WHEN 'up' THEN -COALESCE(w,${legacy.w}) WHEN 'down' THEN COALESCE(w,${legacy.w}) WHEN 'left' THEN -1 WHEN 'right' THEN 1 ELSE 0 END)`
-        const dir = directions.includes(data) ? data : ''
-        row = await db
-          .prepare(
-            `UPDATE games SET ${role}time=?,
-          ${role}=CASE WHEN a!=b AND substr(COALESCE(maze,?),${role}+${delta}+1,1)='.' THEN ${role}+${delta} ELSE ${role} END
-          WHERE code=? AND expires>? AND ${role}key=? RETURNING *`
-          )
-          .bind(now, legacy.cells, dir, dir, code, now, key)
-          .first()
+        row = await read()
       }
       if (!row) return send({ error: 'Room closed. Join again.' })
       const round = row.round || 0
-      // The store goes out once per connection and again when a round starts.
-      const store =
-        sent === round
-          ? {}
-          : { w: row.w || legacy.w, maze: row.maze || legacy.cells }
-      sent = round
+      // Where both stand now: each held its last push since its last message,
+      // for no longer than the coast, around whatever was in the way.
+      const held = { a: JSON.parse(row.ap), b: JSON.parse(row.bp) }
+      const stand = {},
+        left = {}
+      for (const who of ['a', 'b']) {
+        const [x, z, heading, turn, forward, since] = held[who]
+        const moving = !row.won && (turn || forward)
+        const seconds = moving ? Math.min((now - since) / 1000, coast) : 0
+        stand[who] = advance(colliders, bodies[who], [x, z, heading], turn, forward, seconds)
+        left[who] = moving ? coast - seconds : 0
+      }
+      const push = /^m (-?[01](?:\.\d\d?)?) (-?[01](?:\.\d\d?)?)$/.exec(data)
+      let won = Boolean(row.won)
+      if (!won && reunited(colliders, stand.a, stand.b)) {
+        // Both stop where they met. If either moved since the read, the next
+        // message from any screen decides again.
+        const stopped = ['a', 'b'].map(who =>
+          JSON.stringify([...stand[who], 0, 0, now])
+        )
+        const { meta } = await db
+          .prepare(
+            `UPDATE games SET ap=?, bp=?, won=1 WHERE code=? AND expires>?
+          AND COALESCE(round,0)=? AND won=0 AND ap=? AND bp=?`
+          )
+          .bind(...stopped, code, now, round, row.ap, row.bp)
+          .run()
+        if (meta.changes) {
+          won = true
+          for (const who of ['a', 'b']) held[who] = [...stand[who], 0, 0, now]
+          left.a = left.b = 0
+        }
+      }
+      if (seat) {
+        if (push && !won) {
+          // The push a phone sends holds from now until its next message.
+          const [turn, forward] = [push[1], push[2]].map(n =>
+            Math.max(-1, Math.min(1, Number(n)))
+          )
+          held[seat] = [...stand[seat], turn, forward, now]
+          left[seat] = turn || forward ? coast : 0
+          const { meta } = await db
+            .prepare(
+              `UPDATE games SET ${seat}time=?, ${seat}p=? WHERE code=? AND expires>?
+            AND ${seat}key=? AND COALESCE(round,0)=? AND won=0`
+            )
+            .bind(now, JSON.stringify(held[seat]), code, now, key, round)
+            .run()
+          if (!meta.changes) return send({ error: 'Room closed. Join again.' })
+        } else
+          await db
+            .prepare(
+              `UPDATE games SET ${seat}time=? WHERE code=? AND ${seat}key=?`
+            )
+            .bind(now, code, key)
+            .run()
+        row[seat + 'time'] = now
+      }
       send({
         role,
-        a: row.a,
-        b: row.b,
+        // x, z, heading now, then the push still held and the seconds it has left.
+        p: ['a', 'b'].map(who => [
+          ...stand[who],
+          left[who] ? held[who][3] : 0,
+          left[who] ? held[who][4] : 0,
+          Math.round(left[who] * 1000) / 1000
+        ]),
         online: [row.atime, row.btime].map(t => now - t < lease),
         round,
-        ...store
+        won
       })
     } catch {
       ws.close(1011, 'Retry')
@@ -195,6 +265,11 @@ export default {
     const url = new URL(req.url)
     if (req.headers.has('Origin') && req.headers.get('Origin') !== url.origin)
       return new Response(null, { status: 403 })
+    // The tile store from 0.2.0, kept whole as a second way to play.
+    if (/^\/classic(\/|$)/.test(url.pathname)) {
+      url.pathname = url.pathname.slice(8) || '/'
+      return classic.fetch(new Request(url, req), { DB })
+    }
     if (url.pathname === '/rooms' && req.method === 'POST') return create(DB)
     if (
       /^\/ws\/\d{6}$/.test(url.pathname) &&
@@ -206,7 +281,11 @@ export default {
       return new Response(body, {
         headers: {
           'Content-Type': type + '; charset=utf-8',
-          'Cache-Control': 'no-store'
+          // The page names the big files by release, so a browser keeps them.
+          'Cache-Control':
+            url.searchParams.get('v') === version
+              ? 'private, max-age=604800, immutable'
+              : 'no-store'
         }
       })
     }
