@@ -94,14 +94,17 @@ const CLIPS = {
     },
   },
   walk: {
-    speed: 1.3, g: { S: 0.64, duty: 0.62, front: 0.5, lift: 0.1, width: 0.085, base: 0.03, bob: 0.018, sway: 0.022, roll: 0.04, twist: 0.1, lean: 0.04 },
+    speed: 1.3, g: { S: 0.64, duty: 0.62, front: 0.5, lift: 0.1, width: 0.085, base: 0.03, bob: 0.024, sway: 0.03, roll: 0.06, twist: 0.12, lean: 0.05 },
     fn(t, p, ph, k) {
       const g = { ...this.g, S: this.g.S * k };
       const c = gait(ph, g, p);
-      hands(p, 1, 1, 0.27, -0.14 + 0.02 * Math.abs(c), 0.03 - 0.2 * c);
-      hands(p, -1, 1, -0.27, -0.14 + 0.02 * Math.abs(c), 0.03 + 0.2 * c);
-      p.ny = 0.4 * Math.sin(t * 1.2); p.px = p.ny * 0.6;
-      p.worry = 0.5; p.smile = -0.05;
+      // one hand keeps hold of the bag strap, the other swings wide; the head searches in looks that hold
+      hands(p, 1, 1, 0.035, 0.16 + 0.012 * c, 0.175, [1, -0.8, -0.2]);
+      hands(p, -1, 1, -0.28, -0.13 + 0.03 * Math.abs(c), 0.03 + 0.27 * c);
+      const peer = Math.tanh(2.2 * Math.sin(t * 1.5));
+      p.ny = 0.55 * peer; p.px = 0.6 * peer; p.nz = -0.07 * peer + 0.03 * c;
+      p.nx = (p.nx || 0) + 0.04 * Math.cos(2 * TAU * ph);
+      p.worry = 0.55; p.smile = -0.1; p.brow = 0.15 * Math.abs(peer);
     },
   },
   hurry: {
@@ -300,15 +303,15 @@ export function createParent(THREE) {
   const pelvis = mesh(ball(0.165), M.trousers, hips, 0, 0.02, 0); pelvis.scale.set(1.08, 0.86, 0.74);
   const spine = group(hips, 0, 0.08, 0);
 
-  const profile = [[0.17, -0.115], [0.177, -0.09], [0.18, -0.05], [0.168, 0.05], [0.176, 0.19], [0.17, 0.29], [0.135, 0.355], [0.07, 0.395], [0.001, 0.402]]
+  const profile = [[0.172, -0.03], [0.178, -0.01], [0.179, 0.02], [0.168, 0.05], [0.176, 0.19], [0.17, 0.29], [0.135, 0.355], [0.07, 0.395], [0.001, 0.402]]
     .map(([r, y]) => new THREE.Vector2(r, y));
   const smooth = new THREE.SplineCurve(profile).getPoints(40);
   M.cardigan.side = THREE.DoubleSide;
   const chest = mesh(new THREE.LatheGeometry(smooth, 40), M.cardigan, spine); chest.scale.set(1.16, 1, 0.76);
-  const hemPts = new THREE.SplineCurve([[0.15, -0.15], [0.169, -0.145], [0.172, -0.1], [0.15, -0.08]].map(([r, y]) => new THREE.Vector2(r, y))).getPoints(16);
+  const hemPts = new THREE.SplineCurve([[0.15, -0.065], [0.169, -0.06], [0.172, -0.02], [0.15, 0.0]].map(([r, y]) => new THREE.Vector2(r, y))).getPoints(16);
   const hem = mesh(new THREE.LatheGeometry(hemPts, 40), M.shirt, spine); hem.scale.set(1.14, 1, 0.75); hem.rotation.z = 0.09;
   // shirt front showing in the open cardigan, and buttons
-  for (let i = 0; i < 3; i++) mesh(ball(0.011), M.strap, spine, 0.062, 0.06 + i * 0.075, 0.118 + (i === 1 ? 0.006 : 0));
+  for (let i = 0; i < 3; i++) mesh(ball(0.011), M.strap, spine, 0.062, 0.08 + i * 0.07, 0.118 + (i === 1 ? 0.006 : 0));
   const collar = mesh(new THREE.TorusGeometry(0.062, 0.02, 12, 28), M.shirt, spine, 0, 0.385, 0.005); collar.rotation.x = Math.PI / 2 - 0.15;
   mesh(new THREE.CylinderGeometry(0.047, 0.052, 0.09, 20), M.skin, spine, 0, 0.415, 0);
 
