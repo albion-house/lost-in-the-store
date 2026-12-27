@@ -1,7 +1,7 @@
 // How Parent and Baby move through the showroom. The Worker decides every
 // position with these functions. The TV runs the same ones only to draw the
 // moments between two answers from the Worker.
-import { blocked, resolve, BABY, PARENT, STARTS } from './kit.js'
+import { blocked, resolve, BABY, PARENT, STARTS, STORE } from './kit.js'
 
 // Metres per second in any direction, radians per second of turning at
 // most, and the body collision uses. The turn is slow on purpose: a quarter
@@ -12,7 +12,7 @@ export const bodies = {
 }
 // Closer than this, with nothing solid between them, they have found each other.
 export const reach = 0.95
-// Extra reach only for baby-sized gaps, not ordinary open floor.
+// Maximum reach for a refuge the parent otherwise cannot catch from normal range.
 export const refugeReach = 1.5
 // A phone that goes quiet keeps its last push for this many seconds, then stops.
 export const coast = 0.6
@@ -55,27 +55,51 @@ export function advance(colliders, body, [x, z, heading], push, seconds, through
   return [tidy(x, 3), tidy(z, 3), tidy(heading, 4)]
 }
 
+// The ordinary catch line must be clear at baby height.
+function clearCatchLine(colliders, ax, az, bx, bz) {
+  const steps = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.05)
+  for (let i = 1; i < steps; i++)
+    if (blocked(colliders, { r: 0.01, h: BABY.h },
+      ax + (bx - ax) * i / steps, az + (bz - az) * i / steps)) return false
+  return true
+}
+
+// Only extend the range if there is no nearby parent footprint with a normal
+// clear catch. Sample on the same 2.5 cm lattice used for the fine floor audit,
+// with an additional resolved-footprint candidate for tight furniture edges.
+// Limit the search to relevant local boxes; it runs only for potential long catches.
+function normalCatchPosition(colliders, bx, bz) {
+  const nearby = colliders.filter(c => c.x0 <= bx + reach + PARENT.r &&
+    c.x1 >= bx - reach - PARENT.r && c.z0 <= bz + reach + PARENT.r &&
+    c.z1 >= bz - reach - PARENT.r)
+  const candidate = (x, z) =>
+    x >= PARENT.r && x <= STORE.w - PARENT.r &&
+    z >= PARENT.r && z <= STORE.d - PARENT.r &&
+    Math.hypot(x - bx, z - bz) < reach &&
+    !blocked(nearby, PARENT, x, z) &&
+    clearCatchLine(nearby, x, z, bx, bz)
+  const [x, z] = resolve(nearby, PARENT, bx, bz)
+  if (candidate(x, z)) return true
+  const sample = 0.025
+  for (let iz = Math.ceil((bz - reach) / sample); iz <= Math.floor((bz + reach) / sample); iz++)
+    for (let ix = Math.ceil((bx - reach) / sample); ix <= Math.floor((bx + reach) / sample); ix++)
+      if (candidate(ix * sample, iz * sample)) return true
+  return false
+}
+
 // Within reach, and a baby could crawl the straight line between them. A wall
 // keeps them apart; a crawl hole or the space under a table does not.
 export function reunited(colliders, [ax, az], [bx, bz]) {
   const apart = Math.hypot(bx - ax, bz - az)
   if (apart >= refugeReach) return false
-  // A parent can reach into a baby-sized gap, but never through solid
-  // furniture or a room wall. Ordinary floor catches keep their original reach.
-  if (apart >= reach && (!blocked(colliders, bodies.a, bx, bz) ||
-      blocked(colliders, bodies.b, bx, bz))) return false
-  const steps = Math.ceil(apart / 0.05)
-  for (let i = 1; i < steps; i++)
-    if (
-      blocked(
-        colliders,
-        { r: 0.01, h: BABY.h },
-        ax + (bx - ax) * i / steps,
-        az + (bz - az) * i / steps
-      )
-    )
-      return false
-  return true
+  if (apart >= reach) {
+    // Ordinary floor, including the narrow band beside furniture and walls,
+    // retains exactly the same catch distance. True refuges are never permanent.
+    if (!blocked(colliders, PARENT, bx, bz) || blocked(colliders, BABY, bx, bz)) return false
+    if (!clearCatchLine(colliders, ax, az, bx, bz)) return false
+    return !normalCatchPosition(colliders, bx, bz)
+  }
+  return clearCatchLine(colliders, ax, az, bx, bz)
 }
 
 // Each room walks through the four starting pairs, one per round.
