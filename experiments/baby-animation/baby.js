@@ -408,7 +408,9 @@ export function createBaby(THREE, opts = {}) {
   const tuftS = { ax: 0, az: 0, vx: 0, vz: 0 };
   const ik = { on: false, lift: 0.03, half: 0.065 };
   const lookTarget = new V3(0, 1.5, 3);
-  let wander = opts.wander !== false;
+  const driven = !!opts.driven;      // the game owns position and heading; the baby only animates
+  let drv = 0;                       // ground speed the game reports, m/s, negative when backing up
+  let wander = opts.wander !== false && !driven;
   let hold = 'sit';
   let cur = null;
   let specials = [];
@@ -452,14 +454,15 @@ export function createBaby(THREE, opts = {}) {
     return { z: half - 2 * half * (p - SW) / (1 - SW), lift: 0 };
   }
   function crawlPose(mode, dt) {
-    const L = 0.15 + 0.07 * sat(speed / 1.0);
+    const pace = Math.abs(speed);
+    const L = Math.max(0.15 + 0.07 * sat(pace / 1.0), pace / 5.5);   // cap the cadence at 5.5 cycles a second
     const half = Math.min(0.068, L * (1 - SW) / 2);
     ik.on = true;
     ik.half = half;
     ik.lift = mode === 'calm' ? 0.03 : 0.055;
     phase += speed * dt / L;
     const kL = limbZ('kneeL', half), kR = limbZ('kneeR', half);
-    const go = sat(speed / 0.25);
+    const go = sat(pace / 0.25);
     const kz = 0.55;                                   // knees travel less than hands; the shin slides
     const hL = Math.sqrt(TH * TH - Math.pow(kL.z * kz, 2));
     const hR = Math.sqrt(TH * TH - Math.pow(kR.z * kz, 2));
@@ -646,6 +649,22 @@ export function createBaby(THREE, opts = {}) {
         return st > this.dur;
       },
     },
+    drive: {
+      label: 'Crawling',
+      family: 'crawl',
+      enter() { this.still = 0; },
+      update(dt) {
+        speed += (drv - speed) * (1 - Math.exp(-dt * 14));
+        const fast = Math.abs(speed) > 1.0;
+        crawlPose(fast ? 'glee' : 'calm', dt);
+        look.cam = 0;
+        look.tYaw = 12 * Math.sin(time * 0.8);
+        look.tPitch = fast ? -10 : 4 * Math.sin(time * 1.1);
+        setFace(1, fast ? 1 : 0);
+        this.still = Math.abs(drv) < 0.03 ? this.still + dt : 0;
+        return this.still > 0.5;
+      },
+    },
     scoot: {
       label: 'Startled scoot',
       family: 'crawl',
@@ -680,7 +699,7 @@ export function createBaby(THREE, opts = {}) {
         setFace(1.25, 0, 1);
         face.eye = 1.25;
         face.o = 1;
-        if (st > 0.36) { bump(3); setState('scoot'); }
+        if (st > 0.36) { bump(3); if (driven) next(); else setState('scoot'); }
         return false;
       },
     },
@@ -801,6 +820,7 @@ export function createBaby(THREE, opts = {}) {
     if (opts.onState) opts.onState(cur.name, cur.label);
   }
   function next() {
+    if (driven) return setState(Math.abs(drv) > 0.05 ? 'drive' : 'sit', { dur: Infinity });
     const was = cur.name;
     if (was === 'scoot') return setState('sit', { wary: true, dur: wander ? 2.4 : 1.8 });
     if (!wander) {
@@ -842,13 +862,16 @@ export function createBaby(THREE, opts = {}) {
     st += dt;
     body.scale.set(1, 1, 1);
     ik.on = false;
-    if (!cur) setState(opts.start || 'crawl');
+    if (!cur) setState(driven ? 'sit' : opts.start || 'crawl', driven ? { dur: Infinity } : undefined);
+    if (driven && cur.name !== 'drive' && cur.name !== 'startle' && Math.abs(drv) > 0.05) setState('drive');
     const done = cur.update(dt);
-    if (cur.family) {
-      group.position.x += Math.sin(yaw) * speed * dt;
-      group.position.z += Math.cos(yaw) * speed * dt;
+    if (!driven) {
+      if (cur.family) {
+        group.position.x += Math.sin(yaw) * speed * dt;
+        group.position.z += Math.cos(yaw) * speed * dt;
+      }
+      group.rotation.y = yaw;
     }
-    group.rotation.y = yaw;
 
     // head look, eyes lead the head
     if (look.cam > 0) {
@@ -940,14 +963,17 @@ export function createBaby(THREE, opts = {}) {
     bounds,
     update,
     play(name) {
-      if (!states[name] || name === 'scoot') return;
+      if (!states[name] || name === 'scoot' || name === 'drive') return;
+      if (driven && states[name].family) return;
       hold = name;
       if (wander) lastKind = 'special';
       setState(name);
     },
     setChased(on) { chased = !!on; },
+    setSpeed(v) { drv = v; },
+    walk(v, dt) { drv = v; update(dt); },
     setViewer(v) { viewer = v; },
-    setWander(on) { wander = !!on; if (wander && cur) lastKind = 'special'; },
+    setWander(on) { wander = !!on && !driven; if (wander && cur) lastKind = 'special'; },
     get wander() { return wander; },
     get state() { return cur ? cur.name : ''; },
     get speed() { return speed; },

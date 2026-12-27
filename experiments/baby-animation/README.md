@@ -21,6 +21,7 @@ For a still frame of one clip, add a query: `?clip=hug&t=1.7&cam=front`. `clip` 
 - Clips for `play()`: `crawl`, `sit`, `stand`, `hug`, `giggle`, `startle`, `escape`.
 - `setViewer(position)` takes the camera's position vector, so an eye that has turned past the head's edge is hidden.
 - `lookTarget` is a world position. The baby looks at it in the hug, flees from it in the startled scoot, and steers away from it in the escape while `setChased(true)`.
+- With `createBaby(THREE, { driven: true })` the game owns the baby's position and heading: `update(dt)` never writes `group.position` or `group.rotation.y`, and there are no bounds and no wander. Each frame the game moves the group, then calls `walk(speed, dt)` with the ground speed in metres per second, negative when backing up. The baby crawls at that pace, sits after half a second at rest, and still takes `play('hug')`, `play('giggle')`, `play('stand')` and `play('startle')`. Hands keep pace with the floor up to about 1.2 m/s; above that the cadence is capped at 5.5 cycles a second and the hands slide a little. The crawl is 0.50 m high at the tip of the hair curl.
 - `index.html` is the stage: a play rug, lights, four camera views, a button per clip, and a hold-to-chase control that walks the parent's camera at the baby.
 
 ## How the baby is built
