@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hazelnook showroom</title>
+<meta name="claude:search" content="A walkable 3D furniture showroom prototype for a hide-and-seek game. Two players share one keyboard on a split screen: a parent seen from adult eye height and a crawling baby seen from near the floor, each looking for the other through six furnished room sets. Warm low-poly look built from free furniture model kits with three.js.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  /* One visual world, single theme: a warm showroom at closing time.
+     Layout: full-bleed split 3D view, small labels pinned to the corners. */
+  --hazel: #6f4a34;
+  --forest: #24443a;
+  --clay: #c8643f;
+  --oat: #f4eadb;
+  --ink: #2a211c;
+  --moss: #8da583;
+  --display: "Bricolage Grotesque", "Avenir Next", "Segoe UI", sans-serif;
+  --body: "Figtree", "Avenir Next", "Segoe UI", sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; background: var(--ink); color: var(--oat); font-family: var(--body); overflow: hidden; }
+#stage { position: relative; width: 100%; height: 100%; }
+canvas#view { display: block; width: 100%; height: 100%; outline: none; }
+.seam { position: absolute; top: 0; bottom: 0; left: 50%; width: 6px; margin-left: -3px; background: var(--ink); pointer-events: none; }
+.tag { position: absolute; bottom: 16px; display: flex; gap: 10px; align-items: center; padding: 8px 14px 8px 10px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 78%, transparent); backdrop-filter: blur(6px); font-size: 14px; pointer-events: none; }
+.tag b { font-family: var(--display); font-weight: 700; font-size: 16px; }
+.tag i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.tag kbd { font-family: var(--body); font-weight: 600; font-size: 12px; padding: 2px 7px; border-radius: 6px; background: color-mix(in srgb, var(--oat) 16%, transparent); }
+#tagParent { left: 16px; } #tagParent i { background: var(--clay); }
+#tagBaby { left: calc(50% + 19px); } #tagBaby i { background: var(--moss); }
+.where { position: absolute; top: 16px; padding: 6px 12px; border-radius: 999px; background: color-mix(in srgb, var(--forest) 86%, transparent); font-family: var(--display); font-weight: 500; font-size: 14px; pointer-events: none; }
+#whereParent { left: 16px; } #whereBaby { left: calc(50% + 19px); }
+.mark { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; pointer-events: none; text-shadow: 0 1px 3px rgb(0 0 0 / .7); will-change: transform; }
+.mark span.dot { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--oat); display: grid; place-items: center; font-family: var(--display); font-size: 15px; color: var(--oat); box-shadow: 0 2px 10px rgb(0 0 0 / .45); }
+#markBaby span.dot { background: var(--moss); } #markParent span.dot { background: var(--clay); }
+#veil { position: absolute; inset: 0; display: grid; place-items: center; background: color-mix(in srgb, var(--ink) 55%, transparent); text-align: center; padding: 16px; }
+#veil[hidden] { display: none; }
+#veil .card { max-width: 520px; padding: 28px 32px; border-radius: 22px; background: var(--oat); color: var(--ink); box-shadow: 0 20px 60px rgb(0 0 0 / .5); }
+#veil h1 { font-family: var(--display); font-weight: 700; font-size: 34px; margin: 0 0 6px; text-wrap: balance; color: var(--forest); }
+#veil p { margin: 6px 0; line-height: 1.5; }
+#veil button { margin-top: 14px; font: 600 16px var(--body); padding: 12px 22px; border-radius: 999px; border: 0; background: var(--clay); color: #fff; cursor: pointer; }
+#veil button:focus-visible { outline: 3px solid var(--forest); outline-offset: 3px; }
+#load { font-size: 13px; opacity: .7; }
+#stage.map .seam, #stage.map .tag, #stage.map .where, #stage.map .mark { display: none; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/three.module.js", "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<div id="stage">
+  <canvas id="view" tabindex="0" aria-label="Split-screen view of the showroom: parent on the left, baby on the right"></canvas>
+  <div class="seam"></div>
+  <div class="where" id="whereParent">Living rooms</div>
+  <div class="where" id="whereBaby">Warehouse</div>
+  <div class="tag" id="tagParent"><i></i><b>Parent</b> <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></div>
+  <div class="tag" id="tagBaby"><i></i><b>Baby</b> <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></div>
+  <div class="mark" id="markBaby"><span class="dot">B</span><span class="dist"></span></div>
+  <div class="mark" id="markParent"><span class="dot">P</span><span class="dist"></span></div>
+  <div id="veil">
+    <div class="card">
+      <h1 id="veilTitle">Hazelnook showroom</h1>
+      <p id="veilText">The store is closing and the baby has crawled off. Parent walks with <b>W A S D</b>. Baby crawls with the <b>arrow keys</b>, and fits under tables and behind sofas where a grown-up cannot.</p>
+      <p id="load">Loading furniture…</p>
+      <button id="go" type="button" disabled>Start looking</button>
+    </div>
+  </div>
+</div>
+<script type="module" src="./main.js"></script>
+</body>
+</html>
