@@ -563,10 +563,11 @@ test(
     await tv.waitForTimeout(600)
     await shot('recliner-sprung')
 
-    // It needs a rest before it throws again.
-    await set([8.6, 9.2, 180], [7.6, 3.6, 90], [0, 'recliner', 8.5, 3.6, Date.now() - 4600, ['recliner']])
+    // Start just outside the trigger patch as the ride ends. Release as soon
+    // as the TV sees Baby inside it, while the recliner is still cooling down.
+    await set([8.6, 9.2, 180], [8.3, 3.6, 90], [0, 'recliner', 8.5, 3.6, Date.now() - busy * 1000, ['recliner']])
     off = await hold(baby, 0, 1)
-    await tv.waitForTimeout(900)
+    await tv.waitForFunction(() => Number(document.querySelector('#tv').dataset.b.split(',')[0]) > 8.6)
     await off()
     let b = await still('b')
     assert.equal(await data('fly'), '')
