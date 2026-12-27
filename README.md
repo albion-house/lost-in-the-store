@@ -16,7 +16,7 @@ on any screen for new starting places. Both phones stay paired and keep their
 roles. **Fullscreen** fills the TV. **Classic store** on the TV opens the tile
 store from 0.2.0 at /classic.
 
-Every screen shows the version, such as 0.3.0 · Showroom, linked to the
+Every screen shows the version, such as 0.4.0 · Characters, linked to the
 [changelog](src/changelog.html) the Site serves at /changelog.
 [version.js](src/version.js) names the release.
 
@@ -41,7 +41,7 @@ rendered QR and the other enters the code. Both phones walk at once with the
 joystick; a wall and the sofa stop Parent; Baby crawls through a hole that
 stops Parent; they meet and all three screens celebrate; then they play two
 more rounds. It also checks the cross's layout, turning, the arrow keys,
-blur, fullscreen, Reload, the version, and that no request leaves the Site.
+blur, a phone on its side, the stick and a key held together, fullscreen, Reload, the version, and that no request leaves the Site.
 Other tests walk the route and all nine baby-only shortcuts through the
 Worker's movement code, move a room from 0.2.0 into the showroom, and play
 the classic store. To place players the playtest writes the room's row in D1.
@@ -72,7 +72,9 @@ The layout, the collision rules, the models and three.js live in
 [experiments/kit-showroom](experiments/kit-showroom), whose
 [ASSETS.md](experiments/kit-showroom/ASSETS.md) gives each file's source and
 license. [kit.js](src/showroom/kit.js) is the only file that reaches into it.
-[people.js](src/showroom/people.js) draws Parent and Baby as stand-ins.
+[people.js](src/showroom/people.js) hands the scene Parent and Baby: the rigs in
+[parent.js](src/showroom/parent.js) and [baby.js](src/showroom/baby.js), built
+in code with no model files. They animate; the scene places them.
 [sitesync.json](sitesync.json) declares no collections because transient room
 state stays in D1.
 

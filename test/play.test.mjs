@@ -184,7 +184,7 @@ test(
       await link.waitFor()
       assert.equal(await link.getAttribute('href'), '/changelog#' + version)
     }
-    assert.equal(label, '0.3.0 · Showroom')
+    assert.equal(label, '0.4.0 · Characters')
     await baby.getByRole('link', { name: label }).tap()
     await baby.waitForURL(url + '/changelog#' + version)
     const entries = await baby.locator('article h2').allInnerTexts()
@@ -229,6 +229,19 @@ test(
     assert.ok(left[0] < up[0] && up[0] < right[0])
     assert.equal(Math.round(up[0]), Math.round(down[0]))
     assert.ok(down[1] < 844 - 40, 'the cross fits above the footer')
+
+    // On its side the phone still shows the whole cross, with buttons big
+    // enough for a thumb, beside the joystick.
+    await parent.setViewportSize({ width: 664, height: 390 })
+    for (const name of ['up', 'down', 'left', 'right']) {
+      const box = await parent.getByRole('button', { name, exact: true }).boundingBox()
+      assert.ok(box.width >= 44 && box.height >= 44, name + ' ' + box.width)
+      assert.ok(box.y + box.height < 390 - 36, name + ' runs under the footer')
+      assert.ok(box.y > 60)
+    }
+    const side = await parent.locator('#stick').boundingBox()
+    assert.ok(side.x + side.width < 332 && side.y + side.height < 390 - 36)
+    await parent.setViewportSize({ width: 390, height: 844 })
 
     // Round one starts both where the room's first pair says.
     const first = starts(code, 0)
@@ -312,6 +325,23 @@ test(
     assert.ok(Math.abs(a[1] - 9.6) < 0.02, 'hole ' + a)
     assert.equal(await tv.getByText('Found each other!').isVisible(), false)
 
+    // Letting go of a key hands back to the stick that is still held.
+    await stand(code, [8.6, 9.0, 180], [25, 3, 0])
+    off = await hold(parent, 0, 1)
+    await parent.keyboard.down('ArrowLeft')
+    await tv.waitForFunction(() => Number(document.querySelector('#tv').dataset.a.split(',')[2]) < 3)
+    await parent.keyboard.up('ArrowLeft')
+    a = await pose('a')
+    await tv.waitForFunction(
+      ([x, z]) => {
+        const [nx, nz] = document.querySelector('#tv').dataset.a.split(',').map(Number)
+        return Math.hypot(nx - x, nz - z) > 0.5
+      },
+      a
+    )
+    await off()
+    await still('a')
+
     // Losing focus lets go of a held stick.
     await stand(code, [8.6, 9.0, 180], [8.6, 5.2, 0])
     off = await hold(parent, 0, 1)
@@ -337,6 +367,10 @@ test(
     const meet = [await hold(parent, 0, 1), await hold(baby, 0, 1)]
     await found('visible')
     for (const up of meet) await up()
+    if (process.env.PREVIEW) {
+      await tv.waitForTimeout(1500)
+      await tv.screenshot({ path: base + '/tv-found.png' })
+    }
     a = await still('a')
     b = await still('b')
     assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < reach)
