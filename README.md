@@ -7,7 +7,8 @@ Use **Join by code** or **Use as TV** if a browser guesses the wrong screen.
 
 The store is the Hazelnook showroom in 3D. The TV follows Parent on the
 left and Baby on the right. Press **V** or the TV view button to switch to
-first person and back. The TV remembers the choice for that room.
+first person and back. The TV remembers the choice for that room. A player
+who stands still looks about, so the camera behind sees their face.
 The first phone moves Parent and the
 second moves Baby. Each phone has two round sticks. The top one looks:
 sideways turns, and up and down look up and down within limits, with up
@@ -17,12 +18,13 @@ beside it walks and sidesteps. At a desk, W A S D walk, the left and right
 arrows turn, and R and F look up and down. Screens stay awake while in a room where the browser allows it. Baby fits through crawl holes, under tables and racks and
 behind the sofa, where Parent cannot. Get within arm's reach, with no wall
 between, and all three screens say **Found each other!** while the TV shows
-one picture of Parent scooping Baby up. Press **Play again**
+one picture of Parent scooping Baby up, among floating hearts and falling
+confetti. Press **Play again**
 on any screen for new starting places. Both phones stay paired and keep their
 roles. **Fullscreen** fills the TV. **Classic store** on the TV opens the tile
 store from 0.2.0 at /classic.
 
-Every screen shows the version, such as 0.8.0 · Look Up, linked to the
+Every screen shows the version, such as 0.9.0 · Heart Eyes, linked to the
 [changelog](src/changelog.html) the Site serves at /changelog.
 [version.js](src/version.js) names the release.
 
@@ -98,6 +100,7 @@ with prices. They have no collision boxes: nobody is stopped by one, standing
 or fallen. The Worker records a fall as the baby's phone reports each stretch
 of crawling, and sends every screen the list and the bill.
 [props.js](src/showroom/props.js) draws the tumbles.
+[party.js](src/showroom/party.js) draws the hug's hearts and confetti.
 [sitesync.json](sitesync.json) declares no collections because transient room
 state stays in D1.
 

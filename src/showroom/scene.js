@@ -18,6 +18,7 @@ import { blocked } from './kit.js'
 import { best, framing, stand } from './camera.js'
 import { createBaby, createParent } from './people.js'
 import { createProps } from './props.js'
+import { createParty } from './party.js'
 
 const PAL = {
   oat: '#f1e6d4', cream: '#f7f0e4', hazel: '#7a5239', hazelDark: '#573a29', forest: '#24443a',
@@ -236,6 +237,8 @@ export async function open({ canvas, pack, where, marks, progress }) {
   mergeStatic()
   const props = createProps(THREE, flat)
   scene.add(props.group)
+  const party = createParty(THREE, { calm: matchMedia('(prefers-reduced-motion: reduce)').matches })
+  scene.add(party.group)
 
   // What a camera must stay out of and see past: every collision box, and
   // the furniture nobody bumps into, such as a shelf of boxes or a wall cabinet.
@@ -266,7 +269,7 @@ export async function open({ canvas, pack, where, marks, progress }) {
     scene.add(p.body.group, p.shadow)
     p.cam.rotation.order = 'YXZ'
     p.frame = framing[p.who]
-    Object.assign(p, { x: 0, z: 0, a: 0, off: [0, 0, 0], bob: 0, said: null, face: 0, gaze: 0, yaw: 0, tilt: p.frame.tilt, back: p.frame.far })
+    Object.assign(p, { x: 0, z: 0, a: 0, off: [0, 0, 0], bob: 0, said: null, face: 0, idle: 0, gaze: 0, yaw: 0, tilt: p.frame.tilt, back: p.frame.far })
   }
   people[0].cam.layers.enable(2); people[1].cam.layers.enable(1)
 
@@ -383,8 +386,15 @@ export async function open({ canvas, pack, where, marks, progress }) {
       // as a walk that way, while the camera stays behind the heading.
       const going = !won && moved > 0.3 * dt ? Math.atan2(nx - p.x, nz - p.z) : null
       p.bob += moved
+      const turning = Math.abs(turn(p.a, a + p.off[2])) > 0.3 * dt
       p.x = nx; p.z = nz; p.a = a + p.off[2]
-      p.face += turn(p.face, going ?? p.a) * (1 - Math.exp(-dt * (going === null ? 6 : 11)))
+      // Standing still in the open, they look about for each other: round one
+      // way, then the other, so the camera behind them sees a face.
+      // Any push still held, looking up or down included, is not standing still.
+      const pushing = p.said[3] || p.said[4] || p.said[6] || p.said[8]
+      p.idle = going !== null || turning || pushing || won || low(p.x, p.z) ? 0 : p.idle + dt
+      const glance = p.idle > 1.3 ? (Math.floor((p.idle - 1.3) / 2.8) % 2 ? -2.05 : 2.05) : 0
+      p.face += turn(p.face, going ?? p.a + glance) * (1 - Math.exp(-dt * (going !== null ? 11 : glance ? 2.4 : 6)))
       // Moving against the way the body faces counts as a negative speed.
       const ahead = going === null || Math.cos(going - p.face) >= 0
       // All three turns, so a baby set down from Parent's arms sits level again.
@@ -437,7 +447,10 @@ export async function open({ canvas, pack, where, marks, progress }) {
       // Under a low shelf there may be less space than the head itself.
       // Hide only our own mesh until the camera clears it.
       if (mix * far > (baby ? 0.32 : 0.53)) p.cam.layers.enable(p.layer); else p.cam.layers.disable(p.layer)
+      p.glance = turn(p.a, p.face)
     }
+    // How far each drawn body has turned from its heading, in radians.
+    canvas.dataset.faces = people.map(p => p.glance.toFixed(2)).join(' ')
     // Where each camera stands, for anyone reading the page.
     canvas.dataset.cams = people.map(p => p.cam.position.toArray().map(n => n.toFixed(2)).join()).join(' ')
     // How far up or down each player looks, from -1 to 1, as drawn, and how
@@ -446,6 +459,8 @@ export async function open({ canvas, pack, where, marks, progress }) {
     canvas.dataset.pitch = people.map(p => Math.asin(-p.cam.matrixWorld.elements[9]).toFixed(2)).join(' ')
     since = won ? since + dt : 0
     props.update(dt)
+    party.update(dt, won, people[0].x, people[0].z, shot)
+    canvas.dataset.party = party.showing.join()
     canvas.dataset.shot = won ? 'reunion' : 'split'
     canvas.dataset.baby = people[1].body.pose
     // How far the drawn baby leans off level, in radians, for anyone reading the page.
