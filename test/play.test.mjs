@@ -380,6 +380,14 @@ test(
     for (let i = 0; i < picture.data.length; i += 4 * 97)
       colours.add(picture.data.readUInt32BE(i) >> 12)
     assert.ok(colours.size > 40, 'the TV drew ' + colours.size + ' colours')
+    // Left standing, both look about for each other: each drawn body turns
+    // well away from its heading, and no party is on.
+    const faces = () =>
+      tv.evaluate(() => document.querySelector('#view').dataset.faces.split(' ').map(Number))
+    await tv.waitForFunction(() =>
+      document.querySelector('#view').dataset.faces?.split(' ').every(turned => Math.abs(turned) > 1.5)
+    )
+    assert.equal(await view.getAttribute('data-party'), '0,0')
     if (process.env.PREVIEW) {
       await tv.screenshot({ path: base + '/tv-playing.png' })
       await parent.screenshot({ path: base + '/phone.png' })
@@ -391,7 +399,7 @@ test(
       await link.waitFor()
       assert.equal(await link.getAttribute('href'), '/changelog#' + version)
     }
-    assert.equal(label, '0.8.0 · Look Up')
+    assert.equal(label, '0.9.0 · Heart Eyes')
     await baby.getByRole('link', { name: label }).tap()
     await baby.waitForURL(url + '/changelog#' + version)
     const entries = await baby.locator('article h2').allInnerTexts()
@@ -562,8 +570,10 @@ test(
     }
     const stood = await rested()
     const level = await lens('a')
+    // Looking is not standing still: the body faces its heading again.
     off = await hold(parent, 0, 1, '#look')
     await drawn('a', 1)
+    await tv.waitForFunction(() => Math.abs(Number(document.querySelector('#view').dataset.faces.split(' ')[0])) < 0.3)
     await tv.waitForTimeout(700)
     await off()
     // Held longer than it takes, it has stopped at the top, and stays there.
@@ -839,6 +849,12 @@ test(
     // The banner carries the bill.
     for (const page of [tv, parent, baby])
       await page.locator('#tab').filter({ hasText: 'Damage: $225' }).waitFor()
+    // Hearts float up and confetti falls, and nobody is looking about.
+    await tv.waitForFunction(() => {
+      const [hearts, paper] = document.querySelector('#view').dataset.party.split(',').map(Number)
+      return hearts > 2 && paper > 20
+    })
+    assert.ok(Math.abs((await faces())[0]) < 0.2, 'Parent faces the baby')
     // The bill's own pill is away, so it covers nobody's head in the hug.
     assert.equal(await tv.locator('#damage').isVisible(), false)
     const banner = await tv.locator('#win div').boundingBox()
@@ -885,6 +901,8 @@ test(
     await tv.locator('#tv[data-round="1"]').waitFor({ state: 'attached' })
     await found('hidden')
     await tv.locator('#view[data-shot="split"]').waitFor()
+    // The party is over and swept up.
+    await tv.locator('#view[data-party="0,0"]').waitFor()
     // Set down for the new round, Baby is level again and stays level.
     await tv.locator('#view[data-tilt="0.00"]').waitFor()
     await tv.waitForTimeout(800)
