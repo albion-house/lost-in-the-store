@@ -1,5 +1,6 @@
-// The TV's view of the Hazelnook showroom: Parent's eyes on the left half of
-// one canvas, Baby's on the right. 1 unit = 1 m, y up, heading 0 faces +z.
+// The TV's view of the Hazelnook showroom: Parent on the left half of one
+// canvas, Baby on the right, each followed by a camera behind them, or seen
+// through their own eyes. 1 unit = 1 m, y up, heading 0 faces +z.
 // The Worker says where both stand; this file only draws them.
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -11,9 +12,10 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import kit from 'kit:index'
 import colliders from 'kit:colliders'
-import { buildShowroom, footprint, roomAt, STORE } from './kit.js'
+import { buildShowroom, footprint, placementCollider, roomAt, STORE } from './kit.js'
 import { advance, bodies } from './sim.js'
 import { blocked } from './kit.js'
+import { best, framing, stand } from './camera.js'
 import { createBaby, createParent } from './people.js'
 import { createProps } from './props.js'
 
@@ -235,18 +237,61 @@ export async function open({ canvas, pack, where, marks, progress }) {
   const props = createProps(THREE, flat)
   scene.add(props.group)
 
-  // Each player's own body sits on its own layer, so their camera never sees it.
+  // What a camera must stay out of and see past: every collision box, and
+  // the furniture nobody bumps into, such as a shelf of boxes or a wall cabinet.
+  const sight = [...colliders]
+  for (const p of placements) {
+    if (placementCollider(kit.models, p)) continue
+    const f = footprint(kit.models, p.key, p.opts)
+    const a = p.rot * Math.PI / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a))
+    const ex = (c * f.w + s * f.d) / 2, ez = (s * f.w + c * f.d) / 2
+    if (f.h < 0.3 || Math.min(ex, ez) < 0.15) continue
+    sight.push({ x0: p.x - ex, x1: p.x + ex, z0: p.z - ez, z1: p.z + ez, y0: p.y, y1: p.y + f.h })
+  }
+
+  // Each player's own body sits on its own layer. Through their own eyes
+  // their camera never sees it; from behind it does.
   const people = [
-    { who: 'a', body: createParent(THREE), eye: 1.65, pitch: -0.05, lead: 0, cam: new THREE.PerspectiveCamera(68, 1, 0.05, 80), layer: 1, top: 2.0 },
-    { who: 'b', body: createBaby(THREE), eye: 0.35, pitch: 0.17, lead: 0.12, cam: new THREE.PerspectiveCamera(74, 1, 0.03, 80), layer: 2, top: 0.75 }
+    { who: 'a', body: createParent(THREE), eye: 1.65, pitch: -0.05, lead: 0, fov: 68, cam: new THREE.PerspectiveCamera(68, 1, 0.05, 80), layer: 1, top: 2.0 },
+    { who: 'b', body: createBaby(THREE), eye: 0.35, pitch: 0.17, lead: 0.12, fov: 74, cam: new THREE.PerspectiveCamera(74, 1, 0.03, 80), layer: 2, top: 0.75 }
   ]
   for (const p of people) {
     p.body.group.traverse(o => { o.layers.set(p.layer); if (o.isMesh) o.castShadow = true })
-    scene.add(p.body.group)
+    // Keep feet grounded on screens that have dropped real-time shadows.
+    const width = p.who === 'a' ? 0.92 : 0.65
+    p.shadow = new THREE.Mesh(new THREE.PlaneGeometry(width, width), blobMat)
+    p.shadow.rotation.x = -Math.PI / 2
+    p.shadow.layers.set(p.layer)
+    p.shadow.renderOrder = 4
+    scene.add(p.body.group, p.shadow)
     p.cam.rotation.order = 'YXZ'
-    Object.assign(p, { x: 0, z: 0, a: 0, off: [0, 0, 0], bob: 0, said: null })
+    p.frame = framing[p.who]
+    Object.assign(p, { x: 0, z: 0, a: 0, off: [0, 0, 0], bob: 0, said: null, face: 0, yaw: 0, tilt: p.frame.tilt, back: p.frame.far })
   }
   people[0].cam.layers.enable(2); people[1].cam.layers.enable(1)
+
+  // The view: from behind each player, or through their eyes. The V key and
+  // a small button switch it, and this browser remembers it for the room.
+  const room = 'view-' + (new URLSearchParams(location.search).get('tv') || '')
+  let third = localStorage.getItem(room) !== 'first', mix = third ? 1 : 0
+  const toggle = document.createElement('button')
+  toggle.id = 'perspective'
+  const show = () => {
+    toggle.textContent = third ? 'View: from behind' : 'View: own eyes'
+    toggle.title = 'Press V to switch between the view from behind and through their own eyes'
+    canvas.dataset.view = third ? 'third' : 'first'
+    canvas.setAttribute('aria-label', third
+      ? 'The showroom with Parent seen from behind on the left and Baby on the right'
+      : 'The showroom through Parent’s eyes on the left and Baby’s on the right')
+  }
+  const flip = () => { third = !third; localStorage.setItem(room, third ? 'third' : 'first'); show() }
+  toggle.onclick = () => { flip(); toggle.blur() }
+  addEventListener('keydown', e => {
+    if (e.key.toLowerCase() === 'v' && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) flip()
+  })
+  show()
+  const full = document.querySelector('#full')
+  if (full) full.after(toggle); else canvas.after(toggle)
 
   function makeComposer(cam) {
     const c = new EffectComposer(renderer, new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4 }))
@@ -284,10 +329,10 @@ export async function open({ canvas, pack, where, marks, progress }) {
   const turn = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from))
   // Where the Worker's last answer puts a player this instant.
   const predicted = p => {
-    const [x, z, a, steer, forward, left] = p.said
-    return advance(colliders, bodies[p.who], [x, z, a], steer, forward, Math.min((performance.now() - p.heard) / 1000, left))
+    const [x, z, a, steer, forward, left, strafe = 0] = p.said
+    return advance(colliders, bodies[p.who], [x, z, a], [steer, forward, strafe], Math.min((performance.now() - p.heard) / 1000, left))
   }
-  const v3 = new THREE.Vector3(), q4 = new THREE.Quaternion()
+  const v3 = new THREE.Vector3(), q4 = new THREE.Quaternion(), eyes = new THREE.Quaternion()
   function mark(el, viewer, target, x0, w, h) {
     v3.set(target.x, target.top, target.z).project(viewer.cam)
     let sx = v3.x, sy = v3.y
@@ -317,6 +362,9 @@ export async function open({ canvas, pack, where, marks, progress }) {
     const w = canvas.clientWidth, h = canvas.clientHeight, half = Math.floor(w / 2)
     renderer.setSize(w, h, false)
     renderer.setScissorTest(true)
+    // Switching views glides the camera out from the eyes, or back in.
+    mix += ((third ? 1 : 0) - mix) * (1 - Math.exp(-dt * 7))
+    if (Math.abs((third ? 1 : 0) - mix) < 0.002) mix = third ? 1 : 0
     for (const p of people) {
       const [x, z, a] = predicted(p)
       // A correction from the Worker eases in, so the camera never snaps.
@@ -324,16 +372,20 @@ export async function open({ canvas, pack, where, marks, progress }) {
       p.off = p.off.map(v => v * fade)
       const nx = x + p.off[0], nz = z + p.off[1]
       const moved = Math.hypot(nx - p.x, nz - p.z)
-      // Backing away counts as a negative speed.
-      const ahead = (nx - p.x) * Math.sin(p.a) + (nz - p.z) * Math.cos(p.a) >= 0
+      // The body faces where it travels: a step sideways or backwards shows
+      // as a walk that way, while the camera stays behind the heading.
+      const going = !won && moved > 0.3 * dt ? Math.atan2(nx - p.x, nz - p.z) : null
       p.bob += moved
       p.x = nx; p.z = nz; p.a = a + p.off[2]
+      p.face += turn(p.face, going ?? p.a) * (1 - Math.exp(-dt * (going === null ? 6 : 11)))
+      // Moving against the way the body faces counts as a negative speed.
+      const ahead = going === null || Math.cos(going - p.face) >= 0
       // All three turns, so a baby set down from Parent's arms sits level again.
-      const place = () => { p.body.group.position.set(p.x, 0, p.z); p.body.group.rotation.set(0, p.a, 0) }
+      const place = () => { p.body.group.position.set(p.x, 0, p.z); p.body.group.rotation.set(0, p.face, 0) }
       const other = people[p.who === 'a' ? 1 : 0]
       p.body.toward.set(other.x, other.top * 0.7, other.z)
       // Found: Parent turns to the baby, and Baby goes where Parent's arms are.
-      if (won && p.who === 'a') p.a += turn(p.a, Math.atan2(other.x - p.x, other.z - p.z)) * Math.min(1, dt * 8)
+      if (won && p.who === 'a') { p.a += turn(p.a, Math.atan2(other.x - p.x, other.z - p.z)) * Math.min(1, dt * 8); p.face = p.a }
       p.body.found(won)
       place()
       const held = won && p.who === 'b' && other.body.carry
@@ -345,11 +397,39 @@ export async function open({ canvas, pack, where, marks, progress }) {
         p.body.group.position.lerp(held.getWorldPosition(v3), ease)
         p.body.group.quaternion.slerp(held.getWorldQuaternion(q4), ease)
       }
+      p.shadow.visible = !held
+      p.shadow.position.set(p.x, 0.025, p.z)
       const baby = p.who === 'b'
       const wob = baby ? Math.sin(p.bob * 9) * 0.014 : Math.sin(p.bob * 4.4) * 0.022
-      p.cam.position.set(p.x + Math.sin(p.a) * p.lead, p.eye + wob, p.z + Math.cos(p.a) * p.lead)
-      p.cam.rotation.set(p.pitch, p.a + Math.PI, baby ? Math.sin(p.bob * 4.5) * 0.02 : 0)
+      // From behind: the camera swings round after the heading, leans to the
+      // height that gives the best view, comes in at once when something
+      // would be in the way and drifts back out when the way is clear.
+      const f = p.frame
+      p.yaw += turn(p.yaw, p.a) * (1 - Math.exp(-dt * 8))
+      p.tilt += (best(sight, f, p.x, p.z, p.yaw) - p.tilt) * (1 - Math.exp(-dt * 3.5))
+      const [cx, cy, cz, far] = stand(sight, f, p.x, p.z, p.yaw, p.tilt, Math.min(f.far, p.back + dt * 1.8))
+      p.back = far
+      if (mix < 1) {
+        p.cam.position.set(p.x + Math.sin(p.a) * p.lead, p.eye + wob, p.z + Math.cos(p.a) * p.lead)
+        p.cam.rotation.set(p.pitch, p.a + Math.PI, baby ? Math.sin(p.bob * 4.5) * 0.02 : 0)
+        eyes.copy(p.cam.quaternion); v3.copy(p.cam.position)
+      }
+      if (mix > 0) {
+        // Close in, or looking down from high up, it aims at the player; with
+        // room, a little ahead of them, so they sit low in the picture.
+        const lead = f.ahead * Math.min(1, far / f.far) * Math.cos(p.tilt)
+        p.cam.position.set(cx, cy, cz)
+        p.cam.up.set(0, 1, 0)
+        p.cam.lookAt(p.x + Math.sin(p.yaw) * lead, f.look, p.z + Math.cos(p.yaw) * lead)
+        if (mix < 1) { p.cam.position.lerpVectors(v3, p.cam.position, mix); p.cam.quaternion.slerpQuaternions(eyes, p.cam.quaternion, mix) }
+      }
+      p.cam.fov = p.fov + (f.fov - p.fov) * mix
+      // Under a low shelf there may be less space than the head itself.
+      // Hide only our own mesh until the camera clears it.
+      if (mix * far > (baby ? 0.32 : 0.53)) p.cam.layers.enable(p.layer); else p.cam.layers.disable(p.layer)
     }
+    // Where each camera stands, for anyone reading the page.
+    canvas.dataset.cams = people.map(p => p.cam.position.toArray().map(n => n.toFixed(2)).join()).join(' ')
     since = won ? since + dt : 0
     props.update(dt)
     canvas.dataset.shot = won ? 'reunion' : 'split'
@@ -397,7 +477,7 @@ export async function open({ canvas, pack, where, marks, progress }) {
         p.said = poses[i]; p.heard = performance.now()
         const [x, z, a] = poses[i]
         // A new round, or a first answer, places the player at once.
-        if (first || Math.hypot(x - sx, z - sz) > 1.5) { p.off = [0, 0, 0]; p.x = x; p.z = z; return }
+        if (first || Math.hypot(x - sx, z - sz) > 1.5) { p.off = [0, 0, 0]; p.x = x; p.z = z; p.face = p.yaw = a; p.tilt = best(sight, p.frame, x, z, a); p.back = p.frame.far; return }
         p.off = [sx + p.off[0] - x, sz + p.off[1] - z, turn(a, sa + p.off[2])]
       })
     }

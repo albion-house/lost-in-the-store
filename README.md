@@ -5,11 +5,15 @@ browser. Scan its QR on two phones or open the same Site on each phone and
 enter the six digits. All three browsers need access to the private Site.
 Use **Join by code** or **Use as TV** if a browser guesses the wrong screen.
 
-The store is the Hazelnook showroom in 3D. The TV shows it through Parent's
-eyes on the left and Baby's on the right. The first phone moves Parent and the
-second moves Baby. Push the joystick up to walk and sideways to turn; a
-harder push is faster. The cross of arrow buttons under it, and the arrow
-keys, do the same. Baby fits through crawl holes, under tables and racks and
+The store is the Hazelnook showroom in 3D. The TV follows Parent on the
+left and Baby on the right. Press **V** or the TV view button to switch to
+first person and back. The TV remembers the choice for that room.
+The first phone moves Parent and the
+second moves Baby. Each phone has two sticks. The top one looks left and
+right. The bottom one walks any way it is pushed, forward, back, sideways or
+between, without turning; a harder push is faster. The cross of arrow buttons
+beside it walks and sidesteps. At a desk, W A S D walk and the left and right
+arrows look. Screens stay awake while in a room where the browser allows it. Baby fits through crawl holes, under tables and racks and
 behind the sofa, where Parent cannot. Get within arm's reach, with no wall
 between, and all three screens say **Found each other!** while the TV shows
 one picture of Parent scooping Baby up. Press **Play again**
@@ -17,7 +21,7 @@ on any screen for new starting places. Both phones stay paired and keep their
 roles. **Fullscreen** fills the TV. **Classic store** on the TV opens the tile
 store from 0.2.0 at /classic.
 
-Every screen shows the version, such as 0.6.0 · Oops, linked to the
+Every screen shows the version, such as 0.7.0 · Two Thumbs, linked to the
 [changelog](src/changelog.html) the Site serves at /changelog.
 [version.js](src/version.js) names the release.
 
@@ -41,12 +45,16 @@ local D1. Three isolated Chromium contexts use the player UI. One decodes the
 rendered QR and the other enters the code. Both phones walk at once with the
 joystick; a wall and the sofa stop Parent; Baby crawls through a hole that
 stops Parent; they meet and all three screens celebrate; then they play two
-more rounds. It also checks the cross's layout, turning, the arrow keys,
-blur, a phone on its side, the stick and a key held together, fullscreen, Reload, the version, and that no request leaves the Site.
-Other tests walk the route and all nine baby-only shortcuts through the
-Worker's movement code, move a room from 0.2.0 into the showroom, and play
-the classic store. To place players the playtest writes the room's row in D1.
-Set PREVIEW=1 to save the TV and a phone under ~/.cache/lost-in-the-store. No
+more rounds. It also checks two real touches at once, looking without
+moving, sidestepping without turning, a push at 30 degrees, the layout upright
+and on its side at four phone sizes, the cross, the keys, blur, fullscreen,
+Reload, the version, and that no request leaves the Site.
+Other tests walk the route and take all nine baby-only shortcuts forward,
+backward, sideways and on a diagonal through the Worker's movement code, check
+that every direction is one speed, connect a page from before 0.7.0, keep
+screens awake against a stand-in wake lock, move a room from 0.2.0 into the
+showroom, and play the classic store. To place players the playtest writes the room's row in D1.
+Set PREVIEW=1 to save the TV and a phone under ~/.cache/lost-in-the-store/third-person. No
 hosted access needed.
 
 ## Build and sync
@@ -59,8 +67,11 @@ site/dist/server/index.js and the matching dist/chatgpt copy.
 [hosting.json](site/.openai/hosting.json) identifies the existing private Site
 and its DB binding. [worker.js](src/worker.js) accepts WebSocketPair connections.
 
-Only the Worker moves players. A phone sends the push it holds: turn and
-forward, each from -1 to 1. The room's row in D1 keeps where each player
+Only the Worker moves players. A phone sends the push it holds: turn,
+forward and strafe, each from -1 to 1, as `m turn forward strafe`. A page from
+before 0.7.0 sends no strafe and still plays. The Worker sets the speeds: 1.6
+radians a second of turning at most, and one walking speed in every direction,
+so a diagonal is no faster. The room's row in D1 keeps where each player
 stood and that push. For every message the Worker works out where both stand
 now with [sim.js](src/showroom/sim.js), against the collision boxes the build
 takes from the layout, and decides the reunion. A phone that goes quiet stops
@@ -77,7 +88,8 @@ license. [kit.js](src/showroom/kit.js) is the only file that reaches into it.
 [parent.js](src/showroom/parent.js) and [baby.js](src/showroom/baby.js), built
 in code with no model files. They animate; the scene places them.
 [breakables.js](src/showroom/breakables.js) lists what the baby can knock over,
-with prices. The Worker records a fall as the baby's phone reports each stretch
+with prices. They have no collision boxes: nobody is stopped by one, standing
+or fallen. The Worker records a fall as the baby's phone reports each stretch
 of crawling, and sends every screen the list and the bill.
 [props.js](src/showroom/props.js) draws the tumbles.
 [sitesync.json](sitesync.json) declares no collections because transient room
