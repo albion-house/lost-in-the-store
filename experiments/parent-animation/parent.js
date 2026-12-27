@@ -166,7 +166,7 @@ const CLIPS = {
       p.sy = 0.5 * dir * cup; p.hry = 0.2 * dir * cup; p.ny = 0.15 * dir * cup + shake + 0.5 * listen; p.nz = -0.3 * listen;
       hands(p, 1, cup, 0.095, 0.51 + shake, 0.26, [1, -0.45, -0.1]);
       hands(p, -1, cup * (1 - listen), -0.095, 0.51 - shake, 0.26, [-1, -0.45, -0.1]);
-      if (listen > 0) { hands(p, -1, Math.max(listen, cup * (1 - listen)), lerp(-0.095, -0.215, listen), lerp(0.51, 0.58, listen), lerp(0.26, 0.06, listen), [-1, -0.5, -0.3]); }
+      if (listen > 0) { hands(p, -1, Math.max(listen, cup * (1 - listen)), lerp(-0.095, -0.25, listen), lerp(0.51, 0.5, listen), lerp(0.26, 0.09, listen), [-1, -0.8, -0.2]); }
       p.mouth = 0.15 * inhale + shout; p.eye = 1 - 0.55 * shout + 0.3 * listen; p.worry = 1; p.brow = 0.4 * shout + 0.5 * listen;
       p.smile = -0.3; p.px = 0.6 * listen;
       p.bubble = K(t, [0.6, 0, 0.8, 1, 1.7, 1, 1.95, 0, 2.5, 0, 2.7, 1, 3.5, 1, 3.8, 0]);
@@ -619,11 +619,12 @@ export function createParent(THREE) {
       brow.rotation.z = -s * 0.5 * clamp(p.worry, -1, 1.2);
     }
     const mo = clamp(p.mouth, 0, 1.2);
-    oval.scale.set(lerp(0.6, 0.95, mo), Math.max(0.02, mo * 1.25), 0.4); oval.visible = mo > 0.06;
+    const grin = Math.max(0, clamp(p.smile, -1, 1));
+    oval.scale.set(lerp(0.6, 0.95, mo) * (1 + 0.5 * grin), Math.max(0.02, mo * 1.25) * (1 - 0.3 * grin), 0.4); oval.visible = mo > 0.06;
     oval.position.y = HC - 0.068 - 0.02 * mo;
     const sv = clamp(p.smile, -1, 1); arc.scale.set(1 - 0.3 * mo, Math.max(0.1, Math.abs(sv)) * 0.75, 1);
     arc.rotation.z = sv < 0 ? 0 : Math.PI;
-    arc.position.y = HC - 0.066 + (sv < 0 ? -0.022 : 0.005); arc.visible = mo < 0.12 || (sv > 0.3 && mo < 0.5);
+    arc.position.y = HC - 0.066 + (sv < 0 ? -0.022 : 0.005); arc.visible = mo < 0.12;
 
     // stand-ins
     const bv = sm(p.baby); baby.visible = bv > 0.01 && !(api.hideFloorBaby && p.held < 0.05);
