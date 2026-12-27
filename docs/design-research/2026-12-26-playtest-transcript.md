@@ -59,3 +59,41 @@ The IKEA-inspired Hazelnook showroom is the current level. A mall is a possible 
 - Use circulation and floor layouts as references. [Mall of America official four-floor maps](https://www.mallofamerica.com/sites/default/files/2026-03/MOA_SensoryGuide2026.pdf#page=6)
 - Use the indoor park layout as a reference for a possible mall attraction. [Nickelodeon Universe official park map](https://mallofamerica.com/sites/default/files/2026-03/NU_SensoryGuide2026.pdf#page=5)
 - Kenney lists Coaster Kit as CC0. Verify the license included with the original pack before using it. [GDevelop Coaster Kit listing](https://gdevelop.io/asset-store/free/coaster-kit-3d-coaster-kit) · [Kenney's original Coaster Kit page](https://kenney.nl/assets/coaster-kit)
+
+## Second physical playtest · 0.7.0
+
+**Edited thematic playtest record.** In this entry, quoted phrases reproduce tracker wording from reports of the round. The rest summarizes observations and proposals.
+
+**Observed.** The round used two physical phones and a shared TV with third-person split screen, two-thumb controls, a reunion hug, and a shared damage bill. The third-person view and hug were reported as improvements. The bill worked on the physical devices, but a charge was easier to see than the prop that had fallen. [#40 Refuge and camera feedback from the round](https://github.com/albion-house/lost-in-the-store/issues/40#issuecomment-8109788557) · [#41 Damage bill on physical devices](https://github.com/albion-house/lost-in-the-store/issues/41#issuecomment-8109816594)
+
+### Refuges and solid-looking furniture
+
+**Observed.** The tracker reports that "the baby can crawl under shelves and through solid desk wood". The warehouse racks are intended crawl spaces. A follow-up collision check found that desk panels looked solid but let the baby pass through. It also found that the vanity obstructed the bedroom-to-office shortcut from one side. [#40 Refuge and desk collision findings](https://github.com/albion-house/lost-in-the-store/issues/40#issuecomment-8109869299)
+
+**Decision.** Keep the nine intentional baby shortcuts and make each refuge catchable. The collaborating team owns static collision and refuge reachability. Its prototype matches visible desk panels and openings to collision, clears obstructed crawl lanes, and allows the parent to reach into some baby-sized gaps while solid obstructions still block a catch. [PR #54 Keep baby refuges catchable and make crawl geometry truthful](https://github.com/albion-house/lost-in-the-store/pull/54)
+
+### Prop feedback and Joy Points
+
+**Observed.** The baby player saw a dollar popup but "could not see what they had knocked over". The first reported charge was $24 for the block tower. Later, a lamp and toy blocks visibly toppled. Players expected knocking down toy blocks to be harmless play. [#41 Baby-player report on the charge and fall](https://github.com/albion-house/lost-in-the-store/issues/41#issuecomment-8109821678)
+
+**Requested.** Let the parent accidentally knock over breakables too. Record who caused each fall and keep the bill shared. Make the fall readable from the responsible player's view. Show the prop's name and price near the event in both views, with a distinct effect or sound for harmless play and actual damage. Blocks should cost nothing to topple. A broken lamp can add to the bill. Try a cartoon washer display with an operable door and a harmless hide-and-seek interaction, and a showroom TV with a visible on/off state and original local sound. [#41 Interactive furniture, cascades and a trail of evidence](https://github.com/albion-house/lost-in-the-store/issues/41)
+
+**Proposed.** Call the baby's score Joy Points. Playful interactions, including toppling blocks, can earn joy and a clap or squeal. Joy slowly decays, and higher joy could grant a capped movement-speed bonus that encourages seeking fresh play spots. Test decay, cooldowns, and repetition limits so the parent still has a fair chase. The parent's budget and the store's patience remain separate goals. [#45 Joy Points and store patience](https://github.com/albion-house/lost-in-the-store/issues/45)
+
+### Look stick and sound
+
+**Observed.** The look stick turned left and right only. From both roles, small and midrange movements did little, then the "outer roughly 25% feels suddenly very sensitive", causing players to overshoot turns. Near some walls, the parent's view pointed steeply down. [#49 Camera stick playtest feedback](https://github.com/albion-house/lost-in-the-store/issues/49)
+
+**Decision.** Start with two conventional round analog sticks that work independently at the same time. Let the look stick control yaw and bounded pitch, with a small radial dead zone, a smooth linear or gently curved response, and tunable sensitivity so small movements allow fine aim. Verify on phones in both orientations. Keep the current wall fallback and character-follow yaw for this pass, then retest the steep wall view. [#49 Two-axis look and usable response across stick travel](https://github.com/albion-house/lost-in-the-store/issues/49)
+
+**Requested.** Start with original sounds for prop reactions, distinct crashes and clatters, baby giggles, parent footsteps, successful interactions, and the reunion. Each phone should play positional effects around its own character, with distance and stereo cues tuned to preserve hiding. The TV carries shared original showroom music and optionally the reunion cue. Keep effects and music separately adjustable, allow per-device mute and an optional TV-only mix, and unlock playback through an explicit gesture. Test the mix on physical phones and the TV, including mobile Safari. [#50 Original playful music and readable sound effects](https://github.com/albion-house/lost-in-the-store/issues/50)
+
+### Movement, roles, and showroom layout
+
+**Proposed baby movement.** Try one elevated play area or springy launch in Hazelnook, with readable climbing, bouncing, and a harmless laugh or clap on landing. A bumped skateboard display could drop a board the baby crawls onto and scoots along by pushing with a foot. Give the board a readable mount and dismount and a speed cap. Reserve escalators for future multi-floor levels and keep elevated routes catchable. [#53 Playful vertical routes and bouncing rewards](https://github.com/albion-house/lost-in-the-store/issues/53)
+
+**Proposed parent movement.** Let the worried parent become more confident through expressive animations and a skill or climbable route that takes time to use and offers a limited vantage point. A playful setback could briefly blur only the parent's view after losing their glasses, with a clear recovery cue and a reduced-effects option. Keep the asymmetric chase and peaceful reunion. [#55 Parent confidence, mobility and search tools](https://github.com/albion-house/lost-in-the-store/issues/55)
+
+**Requested role choice.** Let either phone choose Parent or Baby with visible availability on the phones and TV. Preserve choices through reconnect and offer Keep roles, Swap, or Random again on replay. An optional coin toss could assign the roles with a short reveal. [#56 Choose parent or baby before the round](https://github.com/albion-house/lost-in-the-store/issues/56)
+
+**Observed layout.** Hazelnook's six rooms felt small and the parent's route felt like one winding path. **Proposed.** Add connected loops and junctions that give both players alternative routes. Consider an electronics area, another connected loop, and a later mezzanine. Preserve baby shortcuts and catchability, and measure round lengths as the layout changes. [#57 Expand Hazelnook with connected loops and more showroom zones](https://github.com/albion-house/lost-in-the-store/issues/57)
