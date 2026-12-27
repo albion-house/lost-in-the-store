@@ -12,6 +12,8 @@ export const bodies = {
 }
 // Closer than this, with nothing solid between them, they have found each other.
 export const reach = 0.95
+// Extra reach only for baby-sized gaps, not ordinary open floor.
+export const refugeReach = 1.5
 // A phone that goes quiet keeps its last push for this many seconds, then stops.
 export const coast = 0.6
 
@@ -57,7 +59,11 @@ export function advance(colliders, body, [x, z, heading], push, seconds, through
 // keeps them apart; a crawl hole or the space under a table does not.
 export function reunited(colliders, [ax, az], [bx, bz]) {
   const apart = Math.hypot(bx - ax, bz - az)
-  if (apart >= reach) return false
+  if (apart >= refugeReach) return false
+  // A parent can reach into a baby-sized gap, but never through solid
+  // furniture or a room wall. Ordinary floor catches keep their original reach.
+  if (apart >= reach && (!blocked(colliders, bodies.a, bx, bz) ||
+      blocked(colliders, bodies.b, bx, bz))) return false
   const steps = Math.ceil(apart / 0.05)
   for (let i = 1; i < steps; i++)
     if (
