@@ -96,10 +96,10 @@ scene.background = BG;
 scene.fog = new THREE.Fog(BG, 9, 22);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.5;
+scene.environmentIntensity = 0.62;
 
 // warm key, cool rim, soft fill
-const key = new THREE.DirectionalLight(0xffe2bd, 3.0);
+const key = new THREE.DirectionalLight(0xffe6c6, 2.6);
 key.position.set(3.2, 5.5, 2.6);
 key.castShadow = true;
 key.shadow.mapSize.set(2048, 2048);
@@ -112,7 +112,7 @@ scene.add(key);
 const rim = new THREE.DirectionalLight(0xbfd8ff, 1.1);
 rim.position.set(-3, 2.6, -3.5);
 scene.add(rim);
-scene.add(new THREE.HemisphereLight(0xfff4e6, 0xc79a78, 0.22));
+scene.add(new THREE.HemisphereLight(0xfff1e2, 0xf0b79a, 0.7));
 
 // floor: warm wood planks and a round play rug, both painted on canvas
 function canvasTex(size, draw, repeat) {

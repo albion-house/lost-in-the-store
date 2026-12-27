@@ -29,12 +29,13 @@ export function createBaby(THREE, opts = {}) {
   };
 
   // ---------- materials: soft and matte ----------
-  const skin = new THREE.MeshStandardMaterial({ color: 0xf3c6a5, roughness: 0.66 });
+  const skin = new THREE.MeshStandardMaterial({ color: 0xf8bd9b, roughness: 0.66 });
   const diaperMat = new THREE.MeshStandardMaterial({ color: 0xfbfaf5, roughness: 0.95 });
   const hairMat = new THREE.MeshStandardMaterial({ color: 0x8b5a33, roughness: 0.85 });
   const eyeMat = new THREE.MeshStandardMaterial({ color: 0x2c1c15, roughness: 0.3 });
   const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  const mouthMat = new THREE.MeshStandardMaterial({ color: 0x8c3038, roughness: 0.8 });
+  const mouthMat = new THREE.MeshStandardMaterial({ color: 0xc2566a, roughness: 0.8 });
+  const tongueMat = new THREE.MeshStandardMaterial({ color: 0xf6a3ad, roughness: 0.8 });
   const lipMat = new THREE.MeshStandardMaterial({ color: 0xa8523f, roughness: 0.8 });
   const blushMat = new THREE.MeshStandardMaterial({ color: 0xff8f86, roughness: 1, transparent: true, opacity: 0.5, depthWrite: false });
   const browMat = new THREE.MeshStandardMaterial({ color: 0xb07f5a, roughness: 0.9 });
@@ -52,8 +53,8 @@ export function createBaby(THREE, opts = {}) {
   const group = new THREE.Group();
   group.name = 'baby';
   const body = joint('body', group, 0, 0, 0);
-  const UA = 0.075, FA = 0.075, TH = 0.085, SH = 0.08, KNEE_R = 0.042, HIP_Y = 0.22;
-  const SHX = 0.085, LEGX = 0.055;
+  const UA = 0.055, FA = 0.055, TH = 0.065, SH = 0.06, KNEE_R = 0.05, HIP_Y = 0.18;
+  const SHX = 0.078, LEGX = 0.056;
   joint('hips', body, 0, HIP_Y, 0);
   joint('spine', J.hips, 0, 0.03, 0);
   joint('chest', J.spine, 0, 0.09, 0);
@@ -105,34 +106,34 @@ export function createBaby(THREE, opts = {}) {
   const ramp = (y, y0, y1) => smooth(sat((y - y0) / (y1 - y0)));
   const H = HIP_Y;
   // tummy and chest in one piece
-  const torso = skinned(
-    [[0.085, H - 0.01], [0.103, H + 0.04], [0.104, H + 0.09], [0.094, H + 0.14], [0.074, H + 0.185], [0.04, H + 0.208], [0.0005, H + 0.214]],
-    0, 0.004, skin,
-    (y) => (y < H + 0.075 ? ['hips', 'spine', ramp(y, H + 0.005, H + 0.07)] : ['spine', 'chest', ramp(y, H + 0.09, H + 0.15)]), 1, 0.96);
+  skinned(
+    [[0.09, H - 0.01], [0.112, H + 0.035], [0.114, H + 0.07], [0.104, H + 0.115], [0.086, H + 0.155], [0.06, H + 0.19], [0.03, H + 0.21], [0.0005, H + 0.215]],
+    0, 0.006, skin,
+    (y) => (y < H + 0.075 ? ['hips', 'spine', ramp(y, H + 0.005, H + 0.07)] : ['spine', 'chest', ramp(y, H + 0.085, H + 0.16)]), 1, 0.98);
   // diaper: a plain soft shell
   skinned(
-    [[0.0005, H - 0.106], [0.06, H - 0.099], [0.104, H - 0.07], [0.121, H - 0.02], [0.119, H + 0.03], [0.112, H + 0.052], [0.104, H + 0.057], [0.097, H + 0.05]],
+    [[0.0005, H - 0.106], [0.06, H - 0.099], [0.106, H - 0.07], [0.124, H - 0.022], [0.122, H + 0.02], [0.116, H + 0.04], [0.108, H + 0.046], [0.1, H + 0.04]],
     0, 0, diaperMat,
-    (y) => ['hips', 'spine', 0.35 * ramp(y, H + 0.02, H + 0.06)], 1, 1.02);
+    (y) => ['hips', 'spine', 0.35 * ramp(y, H + 0.01, H + 0.05)], 1, 1.02);
   for (const [S, s] of [['L', 1], ['R', -1]]) {
     // arm: one tube from the shoulder to a mitten
     const ay = H + 0.03 + 0.09 + 0.035;
     skinned(
-      [[0.0005, ay - 0.199], [0.022, ay - 0.194], [0.036, ay - 0.172], [0.034, ay - 0.15], [0.029, ay - 0.125], [0.03, ay - 0.075], [0.033, ay - 0.01], [0.027, ay + 0.02], [0.0005, ay + 0.03]],
+      [[0.0005, ay - 0.158], [0.03, ay - 0.152], [0.045, ay - 0.128], [0.043, ay - 0.105], [0.04, ay - 0.08], [0.042, ay - 0.04], [0.043, ay - 0.005], [0.034, ay + 0.022], [0.0005, ay + 0.034]],
       s * SHX, 0, skin,
       (y) => {
         const d = ay - y;
-        return d < UA + 0.04 ? ['arm' + S, 'fore' + S, ramp(d, UA - 0.03, UA + 0.03)] : ['fore' + S, 'hand' + S, ramp(d, UA + FA - 0.025, UA + FA)];
+        return d < UA + 0.03 ? ['arm' + S, 'fore' + S, ramp(d, UA - 0.03, UA + 0.03)] : ['fore' + S, 'hand' + S, ramp(d, UA + FA - 0.02, UA + FA)];
       });
     // leg: one tube from the hip to the ankle, and a small round foot
     const ly = H - 0.03;
     skinned(
-      [[0.0005, ly - 0.178], [0.024, ly - 0.174], [0.035, ly - 0.155], [0.04, ly - 0.12], [0.047, ly - 0.085], [0.052, ly - 0.02], [0.042, ly + 0.02], [0.0005, ly + 0.035]],
+      [[0.0005, ly - 0.14], [0.03, ly - 0.136], [0.044, ly - 0.118], [0.05, ly - 0.09], [0.056, ly - 0.06], [0.06, ly - 0.015], [0.048, ly + 0.02], [0.0005, ly + 0.035]],
       s * LEGX, 0, skin,
-      (y) => ['leg' + S, 'shin' + S, ramp(ly - y, TH - 0.035, TH + 0.035)]);
-    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.034, 28, 20), skin);
-    foot.scale.set(1, 0.74, 1.45);
-    foot.position.set(0, 0, 0.02);
+      (y) => ['leg' + S, 'shin' + S, ramp(ly - y, TH - 0.03, TH + 0.03)]);
+    const foot = new THREE.Mesh(new THREE.SphereGeometry(0.04, 28, 20), skin);
+    foot.scale.set(1, 0.64, 1.35);
+    foot.position.set(0, 0, 0.018);
     foot.castShadow = true;
     J['foot' + S].add(foot);
   }
@@ -172,34 +173,38 @@ export function createBaby(THREE, opts = {}) {
     return m;
   }
   const eyes = [];
-  const brows = [];
   for (const s of [1, -1]) {
-    const eye = part(new THREE.SphereGeometry(0.0235, 28, 20), eyeMat, s * 0.06, -0.026, -0.004);
-    eye.userData.base = [1, 1.22, 0.42];
-    eye.scale.set(1, 1.22, 0.42);
-    const g = new THREE.Mesh(new THREE.SphereGeometry(0.0072, 12, 10), glintMat);
-    g.position.set(0.007, 0.0075, 0.021);
-    g.scale.set(1, 1 / 1.22, 1 / 0.42 * 0.3);
+    const eye = part(new THREE.SphereGeometry(0.027, 28, 20), eyeMat, s * 0.062, -0.026, -0.006);
+    eye.userData.base = [1, 1.2, 0.3];
+    eye.scale.set(1, 1.2, 0.3);
+    const g = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 12, 10), glintMat);
+    g.position.set(0.008, 0.008, 0.024);
+    g.scale.set(1, 1 / 1.2, 1);
     eye.add(g);
-    const arc = part(new THREE.TorusGeometry(0.019, 0.0048, 10, 22, Math.PI), eyeMat, s * 0.06, -0.034, 0.001);
+    // closed and laughing eyes: one thick arc as wide as the open eye
+    const arc = part(new THREE.TorusGeometry(0.024, 0.0075, 12, 24, Math.PI), eyeMat, s * 0.062, -0.038, -0.002);
+    arc.scale.set(1, 0.8, 0.6);
     arc.visible = false;
     eyes.push({ eye, arc });
-    const brow = part(new THREE.CapsuleGeometry(0.0042, 0.013, 6, 12), browMat, s * 0.06, 0.03, 0.001);
-    brow.rotation.z = Math.PI / 2 - s * 0.12;
-    brow.userData = { y: 0.03, rz: brow.rotation.z, s };
-    brows.push(brow);
-    const bl = part(new THREE.SphereGeometry(0.025, 20, 14), blushMat, s * 0.098, -0.064, -0.002);
-    bl.scale.set(1.1, 0.62, 0.16);
+    const bl = part(new THREE.SphereGeometry(0.026, 20, 14), blushMat, s * 0.102, -0.068, -0.003);
+    bl.scale.set(1.1, 0.62, 0.1);
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.03, 20, 14), skin);
     ear.scale.set(0.45, 1, 0.8);
     ear.position.set(s * 0.166, -0.03, -0.005);
     ear.castShadow = true;
     head.add(ear);
   }
-  const smile = part(new THREE.TorusGeometry(0.013, 0.0032, 10, 20, Math.PI), lipMat, 0, -0.058, 0.0005);
+  // three mouths: a closed smile, a wide open smile, a small round "o"
+  const smile = part(new THREE.TorusGeometry(0.017, 0.0048, 10, 22, Math.PI), lipMat, 0, -0.06, 0);
   smile.rotation.z = Math.PI;
-  const mouth = part(new THREE.SphereGeometry(0.021, 24, 16), mouthMat, 0, -0.071, -0.001);
-  mouth.userData.sx = 1;
+  smile.scale.set(1, 0.8, 0.6);
+  const mouth = part(new THREE.SphereGeometry(0.03, 28, 14, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mouthMat, 0, -0.058, -0.002);
+  const tongue = new THREE.Mesh(new THREE.SphereGeometry(0.014, 16, 12), tongueMat);
+  tongue.position.set(0, -0.021, 0.006);
+  tongue.scale.set(1.25, 0.6, 0.5);
+  mouth.add(tongue);
+  const ooh = part(new THREE.SphereGeometry(0.0125, 20, 14), mouthMat, 0, -0.07, -0.002);
+
   // one smooth curl of hair on top
   const curl = new THREE.CatmullRomCurve3([
     new V3(0, -0.01, 0), new V3(0, 0.028, 0.004), new V3(0.01, 0.055, 0.012), new V3(0.03, 0.066, 0.02), new V3(0.046, 0.052, 0.024), new V3(0.044, 0.036, 0.024),
@@ -277,27 +282,27 @@ export function createBaby(THREE, opts = {}) {
     leg: [-96, 36, 0], shin: [34, 0, 0], foot: [0, 0, 0],
   });
   const LEAN = P({
-    pos: [0, 0.1, 0], hips: [38, 0, 0], spine: [18, 0, 0], chest: [10, 0, 0], neck: [-28, 0, 0], head: [-22, 0, 0],
-    arm: [-76, 0, 8], fore: [-8, 0, 0], hand: [-60, 0, 0],
-    leg: [-126, 40, 0], shin: [62, 0, 0], foot: [0, 0, 0],
+    pos: [0, 0.1, 0], hips: [52, 0, 0], spine: [20, 0, 0], chest: [12, 0, 0], neck: [-40, 0, 0], head: [-30, 0, 0],
+    arm: [-89, 0, 8], fore: [-8, 0, 0], hand: [-60, 0, 0],
+    leg: [-143, 40, 0], shin: [62, 0, 0], foot: [0, 0, 0],
   });
   const BEAR = P({
-    pos: [0, 0.175, 0.02], hips: [95, 0, 0], spine: [0, 0, 0], chest: [0, 0, 0], neck: [-42, 0, 0], head: [-30, 0, 0],
-    arm: [-85, 0, 6], fore: [-55, 0, 0], hand: [-40, 0, 0],
+    pos: [0, 0.138, 0.02], hips: [95, 0, 0], spine: [-4, 0, 0], chest: [-6, 0, 0], neck: [-52, 0, 0], head: [-36, 0, 0],
+    arm: [-85, 0, 6], fore: [-60, 0, 0], hand: [-40, 0, 0],
     leg: [-120, 14, 0], shin: [45, 0, 0], foot: [-20, 0, 0],
   });
   const HALF = P({
-    pos: [0, 0.197, 0.03], hips: [48, 0, 0], spine: [6, 0, 0], chest: [4, 0, 0], neck: [-30, 0, 0], head: [-22, 0, 0],
+    pos: [0, 0.161, 0.03], hips: [48, 0, 0], spine: [6, 0, 0], chest: [4, 0, 0], neck: [-30, 0, 0], head: [-22, 0, 0],
     arm: [-52, 0, 26], fore: [-25, 0, 0], hand: [0, 0, 0],
     leg: [-70, 10, 5], shin: [42, 0, 0], foot: [-20, 0, 0],
   });
   const UP = P({
-    pos: [0, 0.215, 0.03], hips: [-6, 0, 0], spine: [3, 0, 0], chest: [2, 0, 0], neck: [0, 0, 0], head: [-4, 0, 0],
-    arm: [-18, 0, 64], fore: [-28, 0, 0], hand: [0, 0, 0],
+    pos: [0, 0.176, 0.03], hips: [-6, 0, 0], spine: [3, 0, 0], chest: [2, 0, 0], neck: [0, 0, 0], head: [-4, 0, 0],
+    arm: [-42, 0, 34], fore: [-55, 0, 0], hand: [0, 0, 0],
     leg: [-8, 6, 10], shin: [22, 0, 0], foot: [-8, 0, 0],
   });
   const TIP = P({
-    pos: [0, 0.208, 0], hips: [-24, 0, 0], spine: [-6, 0, 0], chest: [0, 0, 0], neck: [10, 0, 0], head: [14, 0, 0],
+    pos: [0, 0.17, 0], hips: [-24, 0, 0], spine: [-6, 0, 0], chest: [0, 0, 0], neck: [10, 0, 0], head: [14, 0, 0],
     arm: [-95, 0, 55], fore: [-18, 0, 0], hand: [0, 0, 0],
     leg: [2, 4, 9], shin: [10, 0, 0], foot: [14, 0, 0],
   });
@@ -328,7 +333,7 @@ export function createBaby(THREE, opts = {}) {
     leg: [-96, 36, 0], shin: [34, 0, 0], foot: [0, 0, 0],
   });
   const GIGGLE = P({
-    pos: [0, 0.1, -0.04], hips: [-24, 0, 0], spine: [6, 0, 0], chest: [2, 0, 0], neck: [-16, 0, 0], head: [-14, 0, 0],
+    pos: [0, 0.1, -0.04], hips: [-13, 0, 0], spine: [6, 0, 0], chest: [4, 0, 0], neck: [-4, 0, 0], head: [-4, 0, 0],
     arm: [-55, 0, 50], fore: [-95, 0, 0], hand: [0, 0, 0],
     leg: [-104, 30, 0], shin: [40, 0, 0], foot: [0, 0, 0],
   });
@@ -338,7 +343,7 @@ export function createBaby(THREE, opts = {}) {
     leg: [-76, 34, 0], shin: [58, 0, 0], foot: [-20, 0, 0],
   });
   const CRAWL = P({
-    pos: [0, 0.125, -0.09], hips: [75, 0, 0], spine: [2, 0, 0], chest: [0, 0, 0], neck: [-42, 0, 0], head: [-30, 0, 0],
+    pos: [0, 0.113, -0.09], hips: [86, 0, 0], spine: [-4, 0, 0], chest: [-6, 0, 0], neck: [-50, 0, 0], head: [-34, 0, 0],
     arm: [-80, 0, 0], fore: [-10, 0, 0], hand: [-68, 0, 0],
     leg: [-84, 0, 0], shin: [86, 0, 0], foot: [72, 0, 0],
   });
@@ -351,7 +356,7 @@ export function createBaby(THREE, opts = {}) {
   let time = 0, st = 0;
   let yaw = 0, speed = 0, phase = 0;
   const look = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0, cam: 0 };
-  const face = { eye: 1, mouth: 0, brow: 0, tEye: 1, tMouth: 0, tBrow: 0, blink: 0, nextBlink: 2 };
+  const face = { eye: 1, mouth: 0, o: 0, tEye: 1, tMouth: 0, tO: 0, blink: 0, nextBlink: 2 };
   const sq = { s: 0, v: 0 };
   const tuftS = { ax: 0, az: 0, vx: 0, vz: 0 };
   const ik = { on: false, lift: 0.03, half: 0.065 };
@@ -367,7 +372,7 @@ export function createBaby(THREE, opts = {}) {
   const m4 = new THREE.Matrix4();
   const headPrev = new V3();
 
-  const setFace = (eye, mouthOpen, brow) => { face.tEye = eye; face.tMouth = mouthOpen; face.tBrow = brow; };
+  const setFace = (eye, smileOpen, o = 0) => { face.tEye = eye; face.tMouth = smileOpen; face.tO = o; };
   const bump = (v) => { sq.v -= v; };
 
   function toCenter() { return Math.atan2(bounds.center.x - group.position.x, bounds.center.z - group.position.z); }
@@ -400,8 +405,8 @@ export function createBaby(THREE, opts = {}) {
     return { z: half - 2 * half * (p - SW) / (1 - SW), lift: 0 };
   }
   function crawlPose(mode, dt) {
-    const L = 0.16 + 0.1 * sat(speed / 1.1);
-    const half = Math.min(0.07, L * (1 - SW) / 2);
+    const L = 0.15 + 0.07 * sat(speed / 1.0);
+    const half = Math.min(0.068, L * (1 - SW) / 2);
     ik.on = true;
     ik.half = half;
     ik.lift = mode === 'calm' ? 0.03 : 0.055;
@@ -417,13 +422,13 @@ export function createBaby(THREE, opts = {}) {
     copyPose(T, CRAWL);
     T.pos.y = KNEE_R + (hL + hR) / 2 + (mode === 'glee' ? 0.01 * Math.abs(Math.sin(phase * Math.PI * 2)) : 0);
     T.pos.x = -0.012 * go * Math.sin(phase * Math.PI * 2);
-    qe(75 - (mode === 'glee' ? 5 : 0), sway, 0, T.rot.hips);
+    qe(86 - (mode === 'glee' ? 4 : 0), sway, 0, T.rot.hips);
     add(T, 'hips', 0, roll, 0);
     add(T, 'spine', 0, -roll * 0.5, sway * 0.6);
     add(T, 'chest', 0, -roll * 0.6, sway * 0.7);
     if (mode === 'glee') {
       add(T, 'neck', -8, 0, 0);
-      add(T, 'head', -6, 0, 9 * Math.sin(phase * Math.PI * 2));
+      add(T, 'head', -6, 0, 5 * Math.sin(phase * Math.PI * 2));
     } else if (mode === 'scared') {
       add(T, 'neck', 6, 0, 0);
     }
@@ -449,7 +454,7 @@ export function createBaby(THREE, opts = {}) {
       const k = limbZ('knee' + S, ik.half);
       const leg = J['leg' + S], shin = J['shin' + S];
       leg.getWorldPosition(sPos);
-      tgt.set(s * 0.065, KNEE_R + k.lift * 0.014, T.pos.z - 0.03 + k.z * 0.55);
+      tgt.set(s * 0.066, KNEE_R + k.lift * 0.014, T.pos.z - 0.03 + k.z * 0.55);
       group.localToWorld(tgt);
       dir.subVectors(tgt, sPos).normalize();
       aim(leg, dir, fwd);
@@ -459,7 +464,7 @@ export function createBaby(THREE, opts = {}) {
       const h = limbZ('hand' + S, ik.half);
       const arm = J['arm' + S], fore = J['fore' + S];
       arm.getWorldPosition(sPos);
-      tgt.set(s * 0.095, 0.036 + h.lift * ik.lift, 0.075 + h.z);
+      tgt.set(s * 0.09, 0.04 + h.lift * ik.lift, 0.078 + h.z);
       group.localToWorld(tgt);
       dir.subVectors(tgt, sPos);
       const dist = dir.length();
@@ -498,10 +503,10 @@ export function createBaby(THREE, opts = {}) {
         if (this.bumpAt && st > this.bumpAt) { bump(1.6); this.bumpAt = 0; }
         if (this.wary && st < 1.5) {
           look.cam = 1;
-          setFace(1.3, 0.25, 0.8);
+          setFace(1.2, 0, 0.8);
         } else {
           look.cam = 0;
-          setFace(1, 0, 0.1);
+          setFace(1, 0);
           if (st > this.nextLook) {
             look.tYaw = rand(-72, 72);
             look.tPitch = rand(-22, 14);
@@ -514,7 +519,7 @@ export function createBaby(THREE, opts = {}) {
           const beat = Math.max(0, Math.sin(pt * Math.PI * 2 / 0.45));
           addS(T, 'arm', -22 * w * beat, 0, 0);
           addS(T, 'fore', 28 * w * (1 - beat), 0, 0);
-          setFace(1, 0.4, 0.3);
+          setFace(1, 0.7);
         }
         sitIdle(st);
         return st > this.dur;
@@ -549,11 +554,11 @@ export function createBaby(THREE, opts = {}) {
         if (paused) {
           look.tYaw = 60 * Math.sin((st - this.pauseAt) * 5.2);
           look.tPitch = -12;
-          setFace(1.15, 0.2, 0.6);
+          setFace(1.1, 0, 0.7);
         } else {
           look.tYaw = clamp(d / D * 0.6, -40, 40) + 14 * Math.sin(time * 0.8 + this.seed);
           look.tPitch = 4 * Math.sin(time * 1.1);
-          setFace(1, 0.12, 0.1);
+          setFace(1, 0);
         }
         return st > this.dur;
       },
@@ -572,7 +577,7 @@ export function createBaby(THREE, opts = {}) {
         const r = bounds.radius * 0.7;
         const wx = bounds.center.x + Math.sin(a) * r, wz = bounds.center.z + Math.cos(a) * r;
         const ramp = sat(st / 0.5);
-        speed += ((1.05 + 0.18 * Math.sin(time * 2.3)) * ramp - speed) * (1 - Math.exp(-dt * 6));
+        speed += ((0.9 + 0.15 * Math.sin(time * 2.3)) * ramp - speed) * (1 - Math.exp(-dt * 6));
         let want = Math.atan2(wx - group.position.x, wz - group.position.z);
         const tx = group.position.x - lookTarget.x, tz = group.position.z - lookTarget.z;
         if (chased && Math.hypot(tx, tz) < 1.8) want += wrap(Math.atan2(tx, tz) - want) * 0.7;
@@ -581,15 +586,15 @@ export function createBaby(THREE, opts = {}) {
         look.cam = 0;
         const lb = st - this.lb;                        // look back over the shoulder, laughing
         if (lb > 0 && lb < 0.9) {
-          look.tYaw = -this.dirSign * 100;
+          look.tYaw = -this.dirSign * 72;
           look.tPitch = -14;
           add(T, 'chest', 0, 0, this.dirSign * 14 * Math.sin(Math.PI * lb / 0.9));
-          setFace(0.35, 1, 0.6);
+          setFace(0.3, 1);
         } else {
           if (lb >= 0.9) this.lb = st + rand(1.6, 2.6);
           look.tYaw = 8 * Math.sin(time * 4);
           look.tPitch = -10;
-          setFace(1.05, 0.85, 0.5);
+          setFace(1, 1);
         }
         return st > this.dur;
       },
@@ -605,14 +610,14 @@ export function createBaby(THREE, opts = {}) {
       update(dt) {
         const churn = st < 0.28;
         if (churn) phase += dt * 4.5;                   // limbs spin before the body goes
-        const want = churn ? 0.12 : Math.max(0.3, 1.45 * Math.exp(-(st - 0.28) * 1.15));
+        const want = churn ? 0.12 : Math.max(0.3, 1.2 * Math.exp(-(st - 0.28) * 1.0));
         speed += (want - speed) * (1 - Math.exp(-dt * 10));
         steer(dt, this.away, st < 0.5 ? 11 : 2);
         crawlPose('scared', dt);
         look.cam = 0;
         look.tYaw = st > 1.2 ? 80 * Math.sign(wrap(Math.atan2(lookTarget.x - group.position.x, lookTarget.z - group.position.z) - yaw) || 1) : 0;
         look.tPitch = st > 1.2 ? -10 : 6;
-        setFace(1.4, 0.3, 1);
+        setFace(1.25, 0, 1);
         return st > 1.9;
       },
     },
@@ -625,8 +630,9 @@ export function createBaby(THREE, opts = {}) {
         T.pos.y += 0.07 * Math.sin(Math.PI * u);
         addS(T, 'arm', 0, 0, 14 * Math.sin(st * 60) * (1 - u));
         look.cam = 1;
-        setFace(1.45, 0.35, 1);
-        face.eye = 1.45;
+        setFace(1.25, 0, 1);
+        face.eye = 1.25;
+        face.o = 1;
         if (st > 0.36) { bump(3); setState('scoot'); }
         return false;
       },
@@ -639,9 +645,9 @@ export function createBaby(THREE, opts = {}) {
         look.cam = 0;
         look.tYaw = 0;
         look.tPitch = 0;
-        if (st < 1.3) setFace(1, 0.1, -0.3);                       // concentrating
+        if (st < 1.3) setFace(1, 0);                       // concentrating
         else if (st < 2.45) {
-          setFace(0.9, 0.15, -0.5);
+          setFace(1, 0);
           const w = sat((st - 1.3) / 0.3) * sat((2.45 - st) / 0.3); // bum wiggle in the bear pose
           add(T, 'hips', 0, 9 * w * Math.sin(st * 9), 0);
           T.pos.y += 0.008 * w * Math.sin(st * 9 + 1);
@@ -653,16 +659,16 @@ export function createBaby(THREE, opts = {}) {
           add(T, 'hips', pit, 0, roll);
           add(T, 'legL', -pit, 0, -roll); add(T, 'legR', -pit, 0, -roll);
           add(T, 'spine', -pit * 0.5, 0, -roll * 0.7);
-          add(T, 'armL', 0, 0, -roll * 2.2 + 8 * Math.sin(t * 6)); add(T, 'armR', 0, 0, -roll * 2.2 - 8 * Math.sin(t * 6));
+          add(T, 'armL', 0, 0, -roll * 1.6 + 6 * Math.sin(t * 6)); add(T, 'armR', 0, 0, -roll * 1.6 - 6 * Math.sin(t * 6));
           T.pos.x += roll * 0.0022;
           T.pos.z += pit * 0.002;
           look.cam = sat((st - 3.2) / 0.4);
-          setFace(1.2, st > 3.5 ? 0.8 : 0.3, 0.9);                 // so proud
+          setFace(1.05, st > 3.4 ? 1 : 0);                 // so proud
         } else if (st < 5.8) {
-          setFace(1.45, 0.4, 1);
+          setFace(1.25, 0, 1);
         } else {
           if (!this.plopped) { this.plopped = true; bump(5.2); tuftS.vx -= 10; }
-          setFace(st < 6.5 ? 1.35 : 0.3, st < 6.5 ? 0.3 : 1, 0.7);
+          if (st < 6.4) setFace(1.2, 0, 1); else setFace(0.3, 1);
           if (st > 6.5) {
             T.pos.y += 0.005 * Math.abs(Math.sin(st * 22));
             add(T, 'spine', 3 * Math.sin(st * 22), 0, 0);
@@ -678,7 +684,7 @@ export function createBaby(THREE, opts = {}) {
       update() {
         evalSeq(HUG_KEYS, st, T);
         look.cam = 1;
-        if (st < 0.28) setFace(1, 0, 0.2);
+        if (st < 0.28) setFace(1, 0);
         else {
           if (!this.b) { this.b = true; bump(-2.2); }
           const t = st - 0.62;
@@ -690,7 +696,7 @@ export function createBaby(THREE, opts = {}) {
           addS(T, 'fore', -26 * w * grab, 0, 0);
           addS(T, 'hand', -30 * w * grab, 0, 0);
           addS(T, 'leg', 5 * w * Math.sin(t * Math.PI * 3.4), 0, 0);
-          setFace(1.2, 0.55 + 0.25 * hop, 0.9);
+          setFace(1.05, 0.8 + 0.2 * hop);
           sitIdle(st);
         }
         return st > this.dur;
@@ -713,7 +719,7 @@ export function createBaby(THREE, opts = {}) {
           const n = Math.floor(st * 2.9 + 0.78);
           if (n > this.claps) { this.claps = n; bump(1.3); }
           add(T, 'head', 5 * shut * c, 0, 0);
-          setFace(1.1, 0.5, 0.6);
+          setFace(1.05, 0.8);
         }
         if (g > 0.01) {                                    // giggle: rock back, shake, kick
           const t = st - 1.9;
@@ -725,9 +731,9 @@ export function createBaby(THREE, opts = {}) {
           add(T, 'legL', -24 * g * Math.max(0, kick), 0, 0); add(T, 'legR', -24 * g * Math.max(0, -kick), 0, 0);
           add(T, 'shinL', -26 * g * Math.max(0, kick), 0, 0); add(T, 'shinR', -26 * g * Math.max(0, -kick), 0, 0);
           addS(T, 'arm', 9 * g * Math.sin(t * 24), 0, 0);
-          setFace(0.22, 1, 0.5);
+          setFace(0.2, 1);
         }
-        if (st > 4.2) setFace(1, 0.2, 0.2);
+        if (st > 4.2) setFace(1, 0.6);
         sitIdle(st);
         return st > 4.9;
       },
@@ -827,26 +833,24 @@ export function createBaby(THREE, opts = {}) {
     const fk = 1 - Math.exp(-dt * 16);
     face.eye += (face.tEye - face.eye) * fk;
     face.mouth += (face.tMouth - face.mouth) * fk;
-    face.brow += (face.tBrow - face.brow) * fk;
+    face.o += (face.tO - face.o) * fk;
     face.nextBlink -= dt;
-    if (face.nextBlink < 0) { face.blink = 0.14; face.nextBlink = rand(1.6, 4.5); }
+    if (face.nextBlink < 0) { face.blink = 0.13; face.nextBlink = rand(1.8, 4.5); }
     face.blink = Math.max(0, face.blink - dt);
-    const lid = face.blink > 0 ? 0.08 : 1;
+    const shut = face.eye < 0.6 || face.blink > 0;      // laughing or blinking: arcs, never slits
+    const open = clamp(face.eye, 0.9, 1.25);
     for (const e of eyes) {
       const b = e.eye.userData.base;
-      e.eye.scale.set(b[0] * (1 + (face.eye - 1) * 0.3), b[1] * Math.max(0.1, face.eye * lid), b[2]);
-      const happy = face.eye < 0.5;                    // laughing eyes close into arcs
-      e.eye.visible = !happy;
-      e.arc.visible = happy;
+      e.eye.scale.set(b[0] * (1 + (open - 1) * 0.6), b[1] * open, b[2]);
+      e.eye.visible = !shut;
+      e.arc.visible = shut;
     }
-    for (const b of brows) {
-      b.position.y = b.userData.y + face.brow * 0.011;
-      b.rotation.z = b.userData.rz - b.userData.s * face.brow * 0.14;
-    }
-    const mo = face.mouth;
-    mouth.scale.set(0.8 + 0.3 * mo, Math.max(0.001, mo * 0.9), 0.3);
-    mouth.visible = mo > 0.08;
-    smile.visible = mo < 0.25;
+    const mo = face.mouth, oo = face.o;
+    mouth.visible = mo > 0.15 && oo < 0.5;
+    mouth.scale.set(0.75 + 0.25 * mo, 0.25 + 0.6 * mo, 0.22);
+    ooh.visible = oo >= 0.5;
+    ooh.scale.set(0.8 + 0.3 * oo, 0.9 + 0.4 * oo, 0.3);
+    smile.visible = !mouth.visible && !ooh.visible;
 
     // hair tuft follows through
     J.head.getWorldPosition(v1);
