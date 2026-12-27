@@ -5,11 +5,16 @@ import { blocked, resolve, BABY, PARENT, STARTS } from './kit.js'
 
 // Metres per second in any direction, radians per second of turning at
 // most, and the body collision uses. The turn is slow on purpose: a quarter
-// turn takes about a second with the look stick held right over.
+// turn takes about a second with the look stick held right over. The stick's
+// own response, in stick.js, decides how soon it gets there.
 export const bodies = {
   a: { ...PARENT, speed: 2.7, turn: 1.6 },
   b: { ...BABY, speed: 1.55, turn: 1.6 }
 }
+// How fast a full push on the look stick raises or lowers the gaze, per
+// second. The gaze runs from -1, as far down as a player may look, to 1, as
+// far up: bottom to top takes about a second, like the turn.
+export const tip = 1.9
 // Closer than this, with nothing solid between them, they have found each other.
 export const reach = 0.95
 // A phone that goes quiet keeps its last push for this many seconds, then stops.
@@ -17,6 +22,11 @@ export const coast = 0.6
 
 const tidy = (n, places) => Math.round(n * 10 ** places) / 10 ** places
 const within = n => Math.max(-1, Math.min(1, Number(n) || 0))
+
+// Where a gaze ends up after holding one push up or down for some seconds.
+// It stops at -1 and 1 and stays where it is left.
+export const raise = (gaze, lift, seconds) =>
+  tidy(within(within(gaze) + within(lift) * tip * seconds), 3)
 
 // Where a body ends up after holding one push for some seconds. A push is
 // [turn, forward, strafe], each from -1 to 1. Heading 0 faces +z and a left

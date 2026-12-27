@@ -236,7 +236,8 @@ input {
 form a {
   margin-top: 3rem;
 }
-#stick {
+#stick,
+#look {
   --x: 0;
   --y: 0;
   width: min(50vw, 30svh);
@@ -252,7 +253,8 @@ form a {
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
-#stick i {
+#stick i,
+#look i {
   width: 42%;
   aspect-ratio: 1;
   border-radius: 50%;
@@ -319,32 +321,11 @@ form a {
 #who #fell {
   display: none;
 }
-/* The top stick: a track the thumb slides along to look left and right. */
+/* The top stick, round like the walking one and a little smaller: sideways
+   turns, up and down look up and down. */
 #look {
-  --x: 0;
-  position: relative;
-  width: min(88vw, 30rem);
-  height: min(15svh, 34vw);
-  margin: 1svh auto;
-  border-radius: 8svh;
-  background: linear-gradient(90deg, #ffffff26, #1a151266 38% 62%, #ffffff26);
-  border: 0.5svh solid var(--accent);
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-#look i {
-  position: absolute;
-  top: 12%;
-  height: 76%;
-  aspect-ratio: 1;
-  left: calc(50% + var(--x) * 38%);
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0.6svh #1a1512;
-  pointer-events: none;
+  width: min(42vw, 23svh);
+  margin: 0.5svh auto;
 }
 /* The bottom stick with the cross beside it. */
 #move {
@@ -504,9 +485,8 @@ footer a {
   }
   #look {
     grid-area: look;
-    width: min(34vw, 15rem);
-    height: 34svh;
-    margin: 0;
+    width: min(30vw, 54svh);
+    margin: 1svh 0 0;
   }
 }
 /* The reunion on the TV: one picture, and the banner under their faces. */

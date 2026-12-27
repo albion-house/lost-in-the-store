@@ -8,10 +8,11 @@ import jsQR from 'jsqr'
 import { PNG } from 'pngjs'
 import { best, framing, stand as cameraAt, roof } from '../src/showroom/camera.js'
 import { layout } from '../src/showroom/layout.js'
-import { advance, bodies, reach, reunited, starts } from '../src/showroom/sim.js'
+import { advance, bodies, raise, reach, reunited, starts, tip } from '../src/showroom/sim.js'
 import { ROUTE, SHORTCUTS, STARTS, blocked, BABY } from '../src/showroom/kit.js'
 import { bill, breakables, bumped } from '../src/showroom/breakables.js'
 import { nickname, version } from '../src/version.js'
+import { aim, dead } from '../src/stick.js'
 
 const label = version + ' · ' + nickname
 const base = homedir() + '/.cache/lost-in-the-store/third-person'
@@ -72,7 +73,7 @@ async function party(t) {
     )
   }
   // Hold the joystick: x 1 is right, y 1 is up. Returns the release.
-  // The top stick, '#look', only reads x.
+  // The top stick, '#look', reads both: x turns, y looks up.
   const hold = async (page, x, y, which = '#stick') => {
     const stick = await page.locator(which).boundingBox()
     const centre = [stick.x + stick.width / 2, stick.y + stick.height / 2]
@@ -247,6 +248,72 @@ test('a push goes any way at one speed and a sidestep keeps the heading', () => 
   assert.ok(Math.abs(advance(colliders, bodies.a, from, [0, 1], 0.3)[0] - from[0] - 0.81) < 0.002)
 })
 
+test('the looking stick answers smoothly from a small dead zone to the rim', () => {
+  // To a millionth: the sums inside are not exact.
+  const tidy = n => Math.round(n * 1e6) / 1e6 || 0
+  const turn = d => tidy(aim(d, 0)[0])
+  // A thumb resting near the middle does nothing, any way it leans.
+  assert.ok(dead <= 0.15)
+  for (let degrees = 0; degrees < 360; degrees += 30) {
+    const t = (degrees * Math.PI) / 180
+    assert.deepEqual(aim(0.1 * Math.cos(t), 0.1 * Math.sin(t)), [0, 0])
+  }
+  // 15, 25, 50, 75 and 100% of the way out: already answering at 15%, a
+  // fine adjustment at 25%, about a third at half way, and full at the rim.
+  const at = [0.15, 0.25, 0.5, 0.75, 1].map(turn)
+  assert.ok(at[0] > 0.01 && at[0] < 0.05, '15%: ' + at[0])
+  assert.ok(at[1] > 0.06 && at[1] < 0.15, '25%: ' + at[1])
+  assert.ok(at[2] > 0.27 && at[2] < 0.4, '50%: ' + at[2])
+  assert.ok(at[3] > 0.55 && at[3] < 0.7, '75%: ' + at[3])
+  assert.equal(at[4], 1)
+  assert.equal(turn(1.4), 1)
+  // The last quarter of the travel holds well under half of the response.
+  assert.ok(at[4] - at[3] < 0.45)
+  // No sharp edge anywhere: every hundredth of the travel adds a little, and
+  // never more than a fiftieth of the whole response.
+  for (let d = dead + 0.01; d <= 1.0001; d += 0.01) {
+    const step = turn(d) - turn(d - 0.01)
+    assert.ok(step > 0 && step < 0.02, `at ${d.toFixed(2)} the step is ${step}`)
+  }
+  // The same up and down, left and right.
+  for (const d of [0.15, 0.25, 0.5, 0.75, 1]) {
+    assert.equal(tidy(aim(0, d)[1]), turn(d))
+    assert.equal(tidy(aim(-d, 0)[0]), -turn(d))
+    assert.equal(tidy(aim(0, -d)[1]), -turn(d))
+    assert.equal(tidy(aim(d, 0)[1]), 0)
+  }
+  // A sideways push that wanders a little up or down only turns, and the
+  // wander comes in from nothing, with no step.
+  assert.equal(aim(0.8, 0.1)[1], 0)
+  assert.equal(aim(0.1, -0.8)[0], 0)
+  assert.ok(aim(0.8, 0.2)[1] > 0 && aim(0.8, 0.2)[1] < 0.08)
+  // A diagonal gives both, equally, and no more than a straight push.
+  const [right, down] = aim(0.6, 0.6)
+  assert.equal(tidy(right), tidy(down))
+  assert.ok(right > 0.3 && Math.hypot(right, down) <= 1)
+  assert.ok(Math.hypot(...aim(1, 1)) <= 1.0001)
+})
+
+test('a gaze rises and falls at one rate, stops at its bounds and stays where it is left', () => {
+  // A full push for a tenth of a second, and half a push for half of that.
+  assert.equal(raise(0, 1, 0.1), Math.round(tip * 100) / 1000)
+  assert.equal(raise(0, -0.5, 0.1), -Math.round(tip * 50) / 1000)
+  // It stops at 1 and -1 however long or hard the push, and from wherever.
+  assert.equal(raise(0, 1, 60), 1)
+  assert.equal(raise(0.9, 1, 1), 1)
+  assert.equal(raise(0, -1, 60), -1)
+  assert.equal(raise(0, 7, 60), 1)
+  assert.equal(raise(5, 0, 1), 1)
+  assert.equal(raise(-5, 0, 1), -1)
+  // No push, or no time, leaves it where it was. Nonsense reads as level.
+  assert.equal(raise(0.4, 0, 3), 0.4)
+  assert.equal(raise(-0.25, 1, 0), -0.25)
+  assert.equal(raise(undefined, undefined, 1), 0)
+  assert.equal(raise('x', 1, 0), 0)
+  // Bottom to top takes about a second.
+  assert.ok(2 / tip > 0.8 && 2 / tip < 1.3)
+})
+
 test('the baby can reach every breakable thing and bumps each once', () => {
   assert.ok(breakables.length >= 5)
   for (const { id, price, near: [x0, z0, x1, z1] } of breakables) {
@@ -324,7 +391,7 @@ test(
       await link.waitFor()
       assert.equal(await link.getAttribute('href'), '/changelog#' + version)
     }
-    assert.equal(label, '0.7.0 · Two Thumbs')
+    assert.equal(label, '0.8.0 · Look Up')
     await baby.getByRole('link', { name: label }).tap()
     await baby.waitForURL(url + '/changelog#' + version)
     const entries = await baby.locator('article h2').allInnerTexts()
@@ -420,11 +487,19 @@ test(
     const release = [await hold(parent, 0, 1), await hold(baby, 0, 0.6)]
     const seen = { a: new Set(), b: new Set() }
     let before = { a: await pose('a'), b: await pose('b') }
-    for (const until = Date.now() + 1500; Date.now() < until; ) {
+    // A look that came long after the one before says nothing about a jump:
+    // the machine running this stalled, and anyone walks far in that time.
+    const looked = { a: Date.now(), b: Date.now() }
+    // Watch for a second and a half, or longer on a machine too busy to
+    // have looked four times by then.
+    const few = () => seen.a.size < 4 || seen.b.size < 4
+    for (const began = Date.now(); Date.now() < began + 1500 || (few() && Date.now() < began + 6000); ) {
       for (const who of ['a', 'b']) {
         const now = await pose(who)
         const step = Math.hypot(now[0] - before[who][0], now[1] - before[who][1])
-        assert.ok(step < 1.3, who + ' jumped ' + step)
+        const spent = (Date.now() - looked[who]) / 1000
+        looked[who] = Date.now()
+        assert.ok(spent > 0.25 || step < 1.3, `${who} jumped ${step} in ${spent} s`)
         seen[who].add(now.join())
         before[who] = now
       }
@@ -437,7 +512,7 @@ test(
     // Parent walked north and Baby crawled east, each straight ahead.
     assert.ok(a[1] < 8.2 && Math.abs(a[0] - 8.6) < 0.05, 'parent ' + a)
     assert.ok(b[0] > 1.6 && Math.abs(b[1] - 15.1) < 0.05, 'baby ' + b)
-    assert.ok(!Number.isInteger(a[1]) && !Number.isInteger(b[0]))
+    assert.ok(!Number.isInteger(a[1]) && !Number.isInteger(b[0]), `places are whole numbers: parent ${a}, baby ${b}`)
     // A lighter push is a slower walk: Baby covered less than full speed would.
     assert.ok(b[0] - 1.2 < 1.5 * 1.55 * 0.8, 'baby ' + b)
 
@@ -450,13 +525,85 @@ test(
     assert.deepEqual(turned.slice(0, 2), a.slice(0, 2))
     assert.ok(turned[2] > a[2] || turned[2] < a[2] - 3, 'turned ' + turned[2] + ' from ' + a[2])
     // A thumb resting near the middle of either stick does nothing.
-    off = await hold(parent, 0.2, 0, '#look')
+    off = await hold(parent, 0.08, 0.08, '#look')
     await tv.waitForTimeout(500)
     await off()
+    const gaze = async who =>
+      Number((await view.getAttribute('data-gaze')).split(' ')[who === 'a' ? 0 : 1])
+    const lens = async who =>
+      Number((await view.getAttribute('data-pitch')).split(' ')[who === 'a' ? 0 : 1])
+    const drawn = (who, wanted) =>
+      tv.waitForFunction(
+        ([i, wanted]) => Number(document.querySelector('#view').dataset.gaze.split(' ')[i]) === wanted,
+        [who === 'a' ? 0 : 1, wanted]
+      )
+    assert.equal(await gaze('a'), 0)
     off = await hold(parent, 0.1, 0.1)
     await tv.waitForTimeout(500)
     await off()
     assert.deepEqual(await still('a'), turned)
+
+    // The top stick also looks up and down, within limits: up looks up. It
+    // turns and moves nobody, and the camera behind stays where it stood.
+    // Where Parent's camera stands once it has come to rest after the turn
+    // before: two looks a moment apart agree. A busy machine eases slowly.
+    const rested = async () => {
+      for (let before = await view.getAttribute('data-cams'); ; ) {
+        await tv.waitForTimeout(300)
+        const now = await view.getAttribute('data-cams')
+        if (now === before) return now.split(' ')[0].split(',').map(Number)
+        before = now
+      }
+    }
+    // The same place to within two centimetres.
+    const unmoved = async from => {
+      const now = await rested()
+      assert.ok(Math.hypot(...now.map((n, i) => n - from[i])) < 0.02, `the camera moved from ${from} to ${now}`)
+    }
+    const stood = await rested()
+    const level = await lens('a')
+    off = await hold(parent, 0, 1, '#look')
+    await drawn('a', 1)
+    await tv.waitForTimeout(700)
+    await off()
+    // Held longer than it takes, it has stopped at the top, and stays there.
+    assert.equal(await gaze('a'), 1)
+    assert.deepEqual(await still('a'), turned)
+    assert.equal(await gaze('a'), 1)
+    const lookedUp = await lens('a')
+    assert.ok(lookedUp > level + 0.15 && lookedUp < level + 0.3, 'looked up ' + (lookedUp - level))
+    await unmoved(stood)
+    assert.equal(await gaze('b'), 0)
+    off = await hold(parent, 0, -1, '#look')
+    await drawn('a', -1)
+    await tv.waitForTimeout(700)
+    await off()
+    assert.equal(await gaze('a'), -1)
+    const lookedDown = await lens('a')
+    assert.ok(lookedDown < level - 0.15 && lookedDown > level - 0.3, 'looked down ' + (level - lookedDown))
+    await unmoved(stood)
+    assert.deepEqual(await still('a'), turned)
+    // A sideways push that wanders a little up turns and leaves the gaze alone.
+    off = await hold(parent, 1, 0.1, '#look')
+    await tv.waitForFunction(h => Number(document.querySelector('#tv').dataset.a.split(',')[2]) !== h, turned[2])
+    await off()
+    await still('a')
+    assert.equal(await gaze('a'), -1)
+    // Through their own eyes the same stick tips the view further.
+    await tv.keyboard.press('v')
+    await tv.waitForTimeout(900)
+    const eyesDown = await lens('a')
+    off = await hold(parent, 0, 1, '#look')
+    await drawn('a', 1)
+    await off()
+    await tv.waitForTimeout(300)
+    const eyesUp = await lens('a')
+    assert.ok(eyesUp - eyesDown > 1 && eyesUp - eyesDown < 1.3, 'eyes tipped ' + (eyesUp - eyesDown))
+    await tv.keyboard.press('v')
+    // Stood somewhere afresh, as at a new round, both look level again.
+    const degrees = ([x, z, heading]) => [x, z, (heading * 180) / Math.PI]
+    await stand(code, degrees(turned), degrees(await still('b')))
+    await drawn('a', 0)
 
     // Baby faces east and pushes the stick 30 degrees right of straight up:
     // the crawl goes 30 degrees south of east, still facing east.
@@ -704,7 +851,7 @@ test(
       }
     a = await still('a')
     b = await still('b')
-    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < reach)
+    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < reach, `they hug out of reach: parent ${a}, baby ${b}`)
     // Nobody walks during the hug.
     off = await hold(parent, 0, -1)
     await tv.waitForTimeout(700)
@@ -780,10 +927,10 @@ test(
 )
 
 test(
-  'a phone page from before 0.7.0 still walks and looks, and an old bill is dropped',
+  'old phone pages and an old Worker still walk and look, and an old bill is dropped',
   { timeout: 120000 },
   async t => {
-    const { mf, url } = await party(t)
+    const { mf, url, browser, hold } = await party(t)
     const { code } = await (await fetch(url + '/rooms', { method: 'POST' })).json()
     const old = new WebSocket(url.replace('http', 'ws') + '/ws/' + code)
     t.after(() => old.close())
@@ -804,7 +951,8 @@ test(
     const far = Math.hypot(now[0] - x, now[1] - z)
     assert.ok(far > 0.5 && far < 2.7 * 0.6, 'walked ' + far)
     assert.equal(now[2], heading)
-    assert.equal(now.length, 7)
+    // It never looks up or down: the gaze stays level.
+    assert.deepEqual(now.slice(7), [0, 0])
     // It turns in place, at the Worker's rate and no faster.
     let before = now
     await say('m 1 0')
@@ -821,8 +969,36 @@ test(
     now = (await say('m 0 0 0')).p[0]
     assert.ok(Math.hypot(now[0] - before[0], now[1] - before[1]) > 0.3)
     assert.equal(now[2], before[2])
+    assert.deepEqual(now.slice(7), [0, 0])
+    // And the 0.8.0 push: looking up, which moves and turns nobody, stops at
+    // the top however long it is held, and stays there.
+    before = now
+    assert.equal((await say('m 0 0 0 1')).p[0][8], 1)
+    await wait(300)
+    now = (await say('m 0 0 0 0')).p[0]
+    assert.ok(now[7] > 0.3 && now[7] < 1, 'looked up ' + now[7])
+    assert.deepEqual(now.slice(0, 3), before.slice(0, 3))
+    for (let i = 0; i < 3; i++) {
+      await say('m 0 0 0 1')
+      await wait(350)
+    }
+    now = (await say('m 0 0 0 0')).p[0]
+    assert.equal(now[7], 1)
+    await wait(300)
+    assert.equal((await say('sync')).p[0][7], 1)
+    // An old push from here on walks and keeps the gaze where it was left.
+    await say('m 0 1')
+    await wait(200)
+    now = (await say('m 0 0')).p[0]
+    assert.equal(now[7], 1)
+    for (let i = 0; i < 4; i++) {
+      await say('m 0 0 0 -1')
+      await wait(350)
+    }
+    now = (await say('m 0 0 0 0')).p[0]
+    assert.equal(now[7], -1)
     // Anything else is no push at all.
-    for (const text of ['m 0 0 2', 'm 0 0 1 1', 'm 0 0 x']) {
+    for (const text of ['m 0 0 2', 'm 0 0 1 2', 'm 0 0 0 0 1', 'm 0 0 x']) {
       await say(text)
       await wait(200)
       assert.deepEqual((await say('sync')).p[0].slice(0, 3), now.slice(0, 3), text)
@@ -844,6 +1020,39 @@ test(
     await db.prepare('UPDATE games SET broke=?, round=1 WHERE code=?').bind('["0:plates"]', code).run()
     const next = await say('sync')
     assert.deepEqual([next.round, next.broke, next.cost], [1, [], 0])
+
+    // The other way round: today's page with a Worker from 0.7.0, which
+    // answers with seven numbers a player and refuses a push of four. The
+    // page sends it three, so walking and turning still work.
+    const page = await browser.newPage(phone)
+    const sent = []
+    await page.routeWebSocket(/\/ws\//, ws => {
+      const server = ws.connectToServer()
+      ws.onMessage(text => {
+        if (text.startsWith('m ')) sent.push(text)
+        if (!/^m( \S+){4}$/.test(text)) server.send(text)
+      })
+      server.onMessage(text => {
+        const state = JSON.parse(text)
+        if (state.p) state.p = state.p.map(player => player.slice(0, 7))
+        ws.send(JSON.stringify(state))
+      })
+    })
+    await page.goto(url + '/?join=' + code)
+    await page.getByText('You’re Baby').waitFor()
+    const started = (await say('sync')).p[1]
+    let off = await hold(page, 0.7, 0.7, '#look')
+    await wait(500)
+    await off()
+    off = await hold(page, 0, 1)
+    await wait(500)
+    await off()
+    await wait(300)
+    const ended = (await say('sync')).p[1]
+    assert.ok(sent.length > 2 && sent.every(text => /^m( -?[\d.]+){3}$/.test(text)), sent.join(', '))
+    assert.ok(Math.hypot(ended[0] - started[0], ended[1] - started[1]) > 0.3, 'the baby stood still')
+    assert.notEqual(ended[2], started[2])
+    assert.equal(ended[7], 0)
   }
 )
 
