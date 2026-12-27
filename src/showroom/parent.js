@@ -276,7 +276,7 @@ export function createParent(THREE) {
   const phys = (color, o = {}) => new THREE.MeshPhysicalMaterial({ color, roughness: 0.7, ...o });
   const M = {
     skin: phys(0xd9a078, { roughness: 0.52, sheen: 0.5, sheenColor: new THREE.Color(0xff9a7a), sheenRoughness: 0.4 }),
-    cardigan: phys(0xd98a08, { roughness: 0.9, sheen: 0.45, sheenColor: new THREE.Color(0xffe2a0), sheenRoughness: 0.55 }),
+    cardigan: phys(0x7d4f63, { roughness: 0.9, sheen: 0.45, sheenColor: new THREE.Color(0xd9b3c2), sheenRoughness: 0.55 }),
     shirt: phys(0xf4eee2, { roughness: 0.85, sheen: 0.4 }),
     trousers: phys(0x2b6a70, { roughness: 0.82, sheen: 0.6, sheenColor: new THREE.Color(0x8fd0d0) }),
     shoe: phys(0xf7f4ee, { roughness: 0.45, clearcoat: 0.3 }),
@@ -402,7 +402,7 @@ export function createParent(THREE) {
   const toy = mesh(ball(0.034), M.toy, toyPivot, 0, -0.09, 0); for (const s of [1, -1]) mesh(ball(0.015), M.toy, toy, s * 0.026, 0.028, 0);
 
   // ---- stand-ins that appear with a clip: a baby to hug and a clothes rack to peek into
-  const baby = new THREE.Group(); baby.visible = false; root.add(baby);
+  const baby = new THREE.Group(); baby.name = 'stand-in baby'; baby.visible = false; root.add(baby);
   {
     const b = new THREE.CapsuleGeometry(0.085, 0.13, 8, 16); b.rotateX(Math.PI / 2);
     mesh(b, M.skin, baby, 0, 0.19, -0.02);

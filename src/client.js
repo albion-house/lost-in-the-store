@@ -63,6 +63,8 @@ const pads = { up: [0, 1], down: [0, -1], left: [1, 0], right: [-1, 0] }
 function render({ p, online, role, round, won: found }) {
   if (tv) {
     scene?.hear(p, found)
+    // One shared picture while they hug, and two again for the next round.
+    document.body.classList.toggle('found', found)
     // The Worker's last answer, for anyone reading the page.
     Object.assign($('#tv').dataset, {
       a: p[0].slice(0, 3).join(),

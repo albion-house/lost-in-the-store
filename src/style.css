@@ -442,3 +442,23 @@ footer a {
     margin: 1svh auto 0;
   }
 }
+/* The reunion on the TV: one picture, and the banner under their faces. */
+body.tv.found #stage > :not(canvas),
+body.tv.found #stage:after,
+body.tv.found #goal {
+  display: none;
+}
+body.tv #win {
+  background: none;
+  place-items: end center;
+  padding-bottom: 7vh;
+  pointer-events: none;
+}
+body.tv #win div {
+  pointer-events: auto;
+  padding: 1.2vmin 4vmin 2vmin;
+  font-size: clamp(1rem, 2.6vmin, 2rem);
+}
+body.tv #win h2 {
+  font-size: 5vmin;
+}

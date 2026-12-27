@@ -184,13 +184,13 @@ test(
       await link.waitFor()
       assert.equal(await link.getAttribute('href'), '/changelog#' + version)
     }
-    assert.equal(label, '0.4.0 · Characters')
+    assert.equal(label, '0.5.0 · Big Hug')
     await baby.getByRole('link', { name: label }).tap()
     await baby.waitForURL(url + '/changelog#' + version)
     const entries = await baby.locator('article h2').allInnerTexts()
     assert.ok(entries[0].startsWith(label), entries[0])
     assert.ok(entries.at(-1).startsWith('0.1.0'))
-    await baby.locator('#' + nickname.toLowerCase()).waitFor()
+    await baby.locator('#' + nickname.toLowerCase().replace(' ', '-')).waitFor()
     await baby.getByRole('link', { name: 'Back to the game' }).tap()
     await baby.getByText('You’re Baby').waitFor()
     assert.equal(
@@ -316,6 +316,12 @@ test(
     await off()
     b = await still('b')
     assert.ok(Math.abs(b[0] - 21.85) < 0.05, 'hole ' + b)
+    // Resting in the open Baby sits up. Stopped inside the hole, where there
+    // is no room to sit, Baby stays on hands and knees.
+    await tv.locator('#view[data-baby="sit"]').waitFor()
+    await stand(code, [27.3, 4.75, 0], [21.85, 10.0, 0])
+    await tv.waitForTimeout(1500)
+    assert.equal(await tv.locator('#view').getAttribute('data-baby'), 'drive')
     // Parent tries the same hole and stays in the kitchens.
     await stand(code, [21.85, 9.2, 0], [21.85, 11.6, 0])
     off = await hold(parent, 0, 1)
@@ -367,10 +373,17 @@ test(
     const meet = [await hold(parent, 0, 1), await hold(baby, 0, 1)]
     await found('visible')
     for (const up of meet) await up()
-    if (process.env.PREVIEW) {
-      await tv.waitForTimeout(1500)
-      await tv.screenshot({ path: base + '/tv-found.png' })
-    }
+    // The TV shows the two of them in one picture, with the banner in the
+    // lower part of the screen, clear of their faces.
+    await tv.locator('#view[data-shot="reunion"]').waitFor()
+    const banner = await tv.locator('#win div').boundingBox()
+    assert.ok(banner.y > 900 * 0.6, 'the banner starts at ' + banner.y)
+    assert.equal(await tv.locator('section').first().isVisible(), false)
+    if (process.env.PREVIEW)
+      for (const wait of [600, 1200, 2500]) {
+        await tv.waitForTimeout(wait)
+        await tv.screenshot({ path: base + '/tv-found-' + wait + '.png' })
+      }
     a = await still('a')
     b = await still('b')
     assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < reach)
@@ -396,11 +409,22 @@ test(
     }
     stranger.close()
 
-    // Play again from a phone: new starts, the same phones and roles.
-    await tv.waitForTimeout(1100)
+    // Baby is level on the floor until Parent lifts it, then leans in the arms.
+    const tilt = async () => Number(await tv.locator('#view').getAttribute('data-tilt'))
+    await tv.waitForFunction(() => Number(document.querySelector('#view').dataset.tilt) > 0.5)
+
+    // Play again after the whole hug, from a phone: new starts, the same
+    // phones and roles.
+    await tv.waitForTimeout(5500)
     await baby.getByRole('button', { name: 'Play again' }).tap()
     await tv.locator('#tv[data-round="1"]').waitFor({ state: 'attached' })
     await found('hidden')
+    await tv.locator('#view[data-shot="split"]').waitFor()
+    // Set down for the new round, Baby is level again and stays level.
+    await tv.locator('#view[data-tilt="0.00"]').waitFor()
+    await tv.waitForTimeout(800)
+    assert.equal(await tilt(), 0)
+    assert.equal(await tv.locator('section').first().isVisible(), true)
     const second = starts(code, 1)
     assert.deepEqual(await pose('a'), second[0])
     assert.deepEqual(await pose('b'), second[1])
@@ -409,14 +433,24 @@ test(
     await baby.getByText('You’re Baby').waitFor()
     assert.deepEqual([await token(parent), await token(baby)], tokens)
     // The new round plays, and the TV that opened the room can start a third.
+    if (process.env.PREVIEW) {
+      await stand(code, [8.6, 9.2, 180], [8.6, 6.0, 0])
+      await tv.waitForTimeout(1200)
+      await tv.screenshot({ path: base + '/tv-after-hug.png' })
+    }
     await stand(code, [8.6, 8.0, 180], [8.6, 6.6, 0])
     off = await hold(baby, 0, 1)
     await found('visible')
     await off()
-    await tv.waitForTimeout(1100)
+    // Play again early, in the middle of the twirl: level again all the same.
+    await tv.waitForFunction(() => Number(document.querySelector('#view').dataset.tilt) > 0.5)
+    await tv.waitForTimeout(1000)
     await tv.getByRole('button', { name: 'Play again' }).click()
     await tv.locator('#tv[data-round="2"]').waitFor({ state: 'attached' })
     await found('hidden')
+    await tv.locator('#view[data-tilt="0.00"]').waitFor()
+    await tv.waitForTimeout(800)
+    assert.equal(await tilt(), 0)
 
     assert.deepEqual(outside, [], 'requests left the Site')
     assert.deepEqual(errors, [])
