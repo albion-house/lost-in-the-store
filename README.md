@@ -39,11 +39,54 @@ playtest starts from a table and room as 0.1.0 wrote them. Set PREVIEW=1 to
 save the TV and a phone under ~/.cache/lost-in-the-store. No hosted access
 needed.
 
+[artifact.test.mjs](test/artifact.test.mjs) plays the Claude artifact build the
+same way, as three tabs of one browser, against a stand-in for the artifact's
+shared store and live events.
+
+## One source, two hosts
+
+The game runs as a private ChatGPT Site and as a private Claude artifact, from
+the same client, map, art, styles and pages. [client.js](src/client.js) reaches
+its host through five functions, and each build names the module that has them:
+
+| | Site | Claude artifact |
+| --- | --- | --- |
+| Module | [platform/site.js](src/platform/site.js) | [platform/artifact.js](src/platform/artifact.js) |
+| Build | [build.mjs](build.mjs) to dist/chatgpt | [build-artifact.mjs](build-artifact.mjs) to dist/claude |
+| Room and seats | D1, through the Worker | the artifact's document store |
+| Steps | WebSocket to the Worker | the artifact's live events, then the store |
+| Who checks walls | the Worker, in one D1 write | each phone, against the room's stored map |
+| Screen and room in the address | `?tv=123456`, `?join=123456` | `#tv-123456`, `#join-123456` |
+
+An artifact page has no server and may not open a WebSocket or fetch another
+host, so nobody is in charge of a room there. Each phone reports where it
+stands, and every screen reads the same documents and events. Everyone who can
+open the artifact is trusted. That suits one family and would not suit strangers.
+
+The art is two functions, `draw` and `person`, in [art.js](src/art.js).
+`RENDER=path/to/module.js node build-artifact.mjs` builds the artifact with
+another module in their place.
+
+## Claude artifact
+
+[claude.json](claude.json) names the artifact, its files and the two
+capabilities its page declares. It is private to its owner, so the TV and both
+phones must be signed in to claude.ai as the owner, unless the owner shares it
+from the page's Share menu. Open its link on the TV, then scan the QR or open
+the same link on each phone and enter the six digits. Two more tabs of the
+same browser also work as the two controllers.
+
+To update it, an agent with the claude-artifacts tools runs `npm test`, then
+publishes the four files of dist/claude to the artifact's slug with
+`publish_files` in `replace` mode. The capabilities are declared once and
+carry over. Never change who can see it.
+
 ## Build and sync
 
 [build.mjs](build.mjs) bundles the client, QR encoder, styles and HTML into a
 single ESM Worker with no external asset requests. Run `npm run build` to
-produce site/dist/server/index.js and the matching dist/chatgpt copy.
+produce site/dist/server/index.js, the matching dist/chatgpt copy and the
+artifact's dist/claude.
 [hosting.json](site/.openai/hosting.json) identifies the existing private Site
 and its DB binding. [worker.js](src/worker.js) accepts WebSocketPair connections.
 Only the Worker moves players. D1 checks walls and the win condition atomically.
