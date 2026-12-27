@@ -32,7 +32,7 @@ export function createBaby(THREE, opts = {}) {
   const skin = new THREE.MeshStandardMaterial({ color: 0xf8bd9b, roughness: 0.66 });
   const diaperMat = new THREE.MeshStandardMaterial({ color: 0xfbfaf5, roughness: 0.95 });
   const hairMat = new THREE.MeshStandardMaterial({ color: 0x8b5a33, roughness: 0.85 });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x2c1c15, roughness: 0.3 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x2c1c15, roughness: 0.7, envMapIntensity: 0.3 });
   const glintMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const mouthMat = new THREE.MeshStandardMaterial({ color: 0xc2566a, roughness: 0.8 });
   const tongueMat = new THREE.MeshStandardMaterial({ color: 0xf6a3ad, roughness: 0.8 });
@@ -119,7 +119,7 @@ export function createBaby(THREE, opts = {}) {
     // arm: one tube from the shoulder to a mitten
     const ay = H + 0.03 + 0.09 + 0.035;
     skinned(
-      [[0.0005, ay - 0.158], [0.03, ay - 0.152], [0.045, ay - 0.128], [0.043, ay - 0.105], [0.04, ay - 0.08], [0.042, ay - 0.04], [0.043, ay - 0.005], [0.034, ay + 0.022], [0.0005, ay + 0.034]],
+      [[0.0005, ay - 0.158], [0.03, ay - 0.152], [0.045, ay - 0.128], [0.043, ay - 0.105], [0.04, ay - 0.08], [0.042, ay - 0.04], [0.044, ay - 0.005], [0.039, ay + 0.016], [0.024, ay + 0.031], [0.0005, ay + 0.036]],
       s * SHX, 0, skin,
       (y) => {
         const d = ay - y;
@@ -172,22 +172,44 @@ export function createBaby(THREE, opts = {}) {
     head.add(m);
     return m;
   }
+  // A patch that lies on the head's surface, centred at (cx, cy): flush from every angle.
+  function decal(cx, cy, rx, ry, mat, off) {
+    const rings = 8, segs = 30, v = [], idx = [];
+    v.push(0, 0, surf(cx, cy) + off);
+    for (let r = 1; r <= rings; r++) {
+      for (let a = 0; a < segs; a++) {
+        const t = a / segs * Math.PI * 2, k = r / rings;
+        const x = rx * k * Math.cos(t), y = ry * k * Math.sin(t);
+        v.push(x, y, surf(cx + x, cy + y) + off * (1 - 0.6 * k * k));
+      }
+    }
+    for (let a = 0; a < segs; a++) idx.push(0, 1 + a, 1 + (a + 1) % segs);
+    for (let r = 1; r < rings; r++) {
+      for (let a = 0; a < segs; a++) {
+        const i0 = 1 + (r - 1) * segs + a, i1 = 1 + (r - 1) * segs + (a + 1) % segs;
+        idx.push(i0, i0 + segs, i1 + segs, i0, i1 + segs, i1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    const m = new THREE.Mesh(g, mat);
+    m.position.set(cx, cy, 0);
+    head.add(m);
+    return m;
+  }
   const eyes = [];
   for (const s of [1, -1]) {
-    const eye = part(new THREE.SphereGeometry(0.027, 28, 20), eyeMat, s * 0.062, -0.026, -0.006);
-    eye.userData.base = [1, 1.2, 0.3];
-    eye.scale.set(1, 1.2, 0.3);
-    const g = new THREE.Mesh(new THREE.SphereGeometry(0.0085, 12, 10), glintMat);
-    g.position.set(0.008, 0.008, 0.024);
-    g.scale.set(1, 1 / 1.2, 1);
-    eye.add(g);
+    const eye = decal(s * 0.062, -0.026, 0.027, 0.0325, eyeMat, 0.0035);
+    const g = decal(s * 0.062 + 0.008, -0.026 + 0.01, 0.0085, 0.0085, glintMat, 0.0048);
+    eye.attach(g);
     // closed and laughing eyes: one thick arc as wide as the open eye
-    const arc = part(new THREE.TorusGeometry(0.024, 0.0075, 12, 24, Math.PI), eyeMat, s * 0.062, -0.038, -0.002);
-    arc.scale.set(1, 0.8, 0.6);
+    const arc = part(new THREE.TorusGeometry(0.024, 0.0075, 12, 24, Math.PI), eyeMat, s * 0.062, -0.038, -0.004);
+    arc.scale.set(1, 0.8, 0.45);
     arc.visible = false;
     eyes.push({ eye, arc });
-    const bl = part(new THREE.SphereGeometry(0.026, 20, 14), blushMat, s * 0.102, -0.068, -0.003);
-    bl.scale.set(1.1, 0.62, 0.1);
+    decal(s * 0.102, -0.068, 0.028, 0.016, blushMat, 0.0015);
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.03, 20, 14), skin);
     ear.scale.set(0.45, 1, 0.8);
     ear.position.set(s * 0.166, -0.03, -0.005);
@@ -195,15 +217,15 @@ export function createBaby(THREE, opts = {}) {
     head.add(ear);
   }
   // three mouths: a closed smile, a wide open smile, a small round "o"
-  const smile = part(new THREE.TorusGeometry(0.017, 0.0048, 10, 22, Math.PI), lipMat, 0, -0.06, 0);
+  const smile = part(new THREE.TorusGeometry(0.017, 0.0048, 10, 22, Math.PI), lipMat, 0, -0.06, -0.003);
   smile.rotation.z = Math.PI;
-  smile.scale.set(1, 0.8, 0.6);
+  smile.scale.set(1, 0.8, 0.35);
   const mouth = part(new THREE.SphereGeometry(0.03, 28, 14, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), mouthMat, 0, -0.058, -0.002);
   const tongue = new THREE.Mesh(new THREE.SphereGeometry(0.014, 16, 12), tongueMat);
   tongue.position.set(0, -0.021, 0.006);
   tongue.scale.set(1.25, 0.6, 0.5);
   mouth.add(tongue);
-  const ooh = part(new THREE.SphereGeometry(0.0125, 20, 14), mouthMat, 0, -0.07, -0.002);
+  const ooh = decal(0, -0.068, 0.013, 0.015, mouthMat, 0.002);
 
   // one smooth curl of hair on top
   const curl = new THREE.CatmullRomCurve3([
@@ -389,7 +411,7 @@ export function createBaby(THREE, opts = {}) {
     J.head.getWorldPosition(v2);
     group.worldToLocal(v2);
     v1.sub(v2);
-    look.tYaw = clamp(Math.atan2(v1.x, v1.z) / D, -85, 85);
+    look.tYaw = clamp(Math.atan2(v1.x, v1.z) / D, -68, 68);
     look.tPitch = clamp(-Math.atan2(v1.y - 0.08, Math.hypot(v1.x, v1.z)) / D, -50, 30);
   }
 
@@ -508,7 +530,7 @@ export function createBaby(THREE, opts = {}) {
           look.cam = 0;
           setFace(1, 0);
           if (st > this.nextLook) {
-            look.tYaw = rand(-72, 72);
+            look.tYaw = rand(-60, 60);
             look.tPitch = rand(-22, 14);
             this.nextLook = st + rand(0.7, 1.7);
           }
@@ -837,11 +859,10 @@ export function createBaby(THREE, opts = {}) {
     face.nextBlink -= dt;
     if (face.nextBlink < 0) { face.blink = 0.13; face.nextBlink = rand(1.8, 4.5); }
     face.blink = Math.max(0, face.blink - dt);
-    const shut = face.eye < 0.6 || face.blink > 0;      // laughing or blinking: arcs, never slits
+    const shut = face.eye < 0.6 || (face.blink > 0 && face.tO < 0.5);   // laughing or blinking: arcs; no blink in a fright
     const open = clamp(face.eye, 0.9, 1.25);
     for (const e of eyes) {
-      const b = e.eye.userData.base;
-      e.eye.scale.set(b[0] * (1 + (open - 1) * 0.6), b[1] * open, b[2]);
+      e.eye.scale.set(1 + (open - 1) * 0.6, open, 1);
       e.eye.visible = !shut;
       e.arc.visible = shut;
     }
@@ -849,7 +870,7 @@ export function createBaby(THREE, opts = {}) {
     mouth.visible = mo > 0.15 && oo < 0.5;
     mouth.scale.set(0.75 + 0.25 * mo, 0.25 + 0.6 * mo, 0.22);
     ooh.visible = oo >= 0.5;
-    ooh.scale.set(0.8 + 0.3 * oo, 0.9 + 0.4 * oo, 0.3);
+    ooh.scale.set(0.8 + 0.3 * oo, 0.85 + 0.3 * oo, 1);
     smile.visible = !mouth.visible && !ooh.visible;
 
     // hair tuft follows through
