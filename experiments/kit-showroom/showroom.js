@@ -56,6 +56,18 @@ export function buildShowroom(api) {
   const T = 0.2;
   const rand = rng(7);
 
+  // Open-bottom furniture uses identical visible pieces and collision boxes.
+  // Keep the central crawl lane clear; optional rear panel is both visible and solid.
+  function openTable(x, z, w, d, h, rear = 0) {
+    const top = 0.09, leg = 0.08, inset = 0.035;
+    box(x, h - top / 2, z, w, top, d, '#d9b98c', { solid: true });
+    for (const dx of [-1, 1]) for (const dz of [-1, 1])
+      box(x + dx * (w / 2 - leg / 2 - inset), (h - top) / 2, z + dz * (d / 2 - leg / 2 - inset),
+        leg, h - top, leg, '#a98562', { solid: true });
+    if (rear) box(x, (h - top) / 2, z + rear * (d / 2 - 0.065), w - 0.07, h - top, 0.09, '#a98562', { solid: true });
+    blob(x, z, w + 0.3, d + 0.25);
+  }
+
   // ---------- floor, route, ceiling ----------
   const planks = canvasTex(1024, 1024, (g) => {
     const r = rng(11);
@@ -227,7 +239,7 @@ export function buildShowroom(api) {
   K('pottedPlant', 8.6, 0.6, 0, { s: 1.2 }); K('lampRoundFloor', 2.2, 0.55, 0);
   frame('large_B', 0.12, 1.9, 6.8, 90); frame('medium', 0.12, 1.95, 3.0, 90); frame('small_A', 0.12, 1.6, 3.8, 90);
   // console table hides the hole to the bedrooms
-  Y('table_small', 9.5, 8.9, 0); Y('lamp_table', 9.55, 9.0, 0, { y: 0.72, s: 0.6 }); Y('book_set', 9.45, 8.68, 20, { y: 0.81, s: 0.6 });
+  openTable(9.5, 8.9, 0.72, 0.82, 0.72); Y('lamp_table', 9.55, 9.0, 0, { y: 0.72, s: 0.6 }); Y('book_set', 9.45, 8.68, 20, { y: 0.81, s: 0.6 });
   pendant(4.6, 6.5, PAL.clay); pendant(5.0, 1.8, PAL.moss, 2.75, 12);
   sign('Hazelnook', 5, 9.88, 180, { onWall: true, w: 3.6, h: 0.9, y: 2.25 });
   sign('Living rooms', 5.6, 4.75, 90);
@@ -248,7 +260,7 @@ export function buildShowroom(api) {
   K('coatRackStanding', 19.3, 4.4, 0);
   Y('cabinet_medium_decorated', 17.6, 9.4, 180); frame('large_B', 17.6, 2.0, 9.88, 180);
   // vanity table hides the hole to the office
-  Y('table_medium_long', 14.95, 9.15, 0, { s: 0.85 }); Y('chair_stool', 14.95, 8.1, 0); K('bathroomMirror', 14.95, 9.6, 180, { y: 0.62, s: 1.4 });
+  openTable(14.95, 9.15, 1.84, 1.22, 0.72); Y('chair_stool', 16.15, 8.1, 0); K('bathroomMirror', 14.95, 9.6, 180, { y: 0.62, s: 1.4 });
   Y('lamp_standing', 12.6, 9.2, 0, { s: 0.75 });
   K('pottedPlant', 10.7, 3.5, 0, { s: 1.2 });
   pendant(15.2, 3.6, PAL.plum); pendant(12.6, 6.2, PAL.blush, 2.75, 12);
@@ -269,7 +281,7 @@ export function buildShowroom(api) {
   [0, 1, 2].forEach((i) => K('stoolBar', 23.6 + i * 0.905, 3.4, 180, { tint: { carpet: PAL.moss } }));
   // dining set on a rug; the baby fits under the table
   K('rugRectangle', 24.6, 7.0, 0, { s: 1.25, tint: { carpet: '#b9c3aa', carpetDarker: PAL.moss } });
-  K('table', 24.6, 7.0, 0, { s: 1.25 });
+  openTable(24.6, 7.0, 2.21, 1.17, 0.86);
   [-0.6, 0.6].forEach((dx) => { Y('chair_A_wood', 24.6 + dx, 6.15, 0, { s: 0.85 }); Y('chair_A_wood', 24.6 + dx, 7.85, 180, { s: 0.85 }); });
   K('plantSmall3', 24.6, 7.0, 0, { y: 0.87, s: 1.6 });
   // pantry wall on the east side
@@ -320,18 +332,18 @@ export function buildShowroom(api) {
   sign("Kids' rooms", 27.3, 11.5, 0);
 
   // ---------- 5. Home office (x 10-20, z 10-20) ----------
-  K('desk', 14.95, 10.55, 0); K('chairDesk', 14.95, 11.45, 180); K('computerScreen', 14.95, 10.4, 0, { y: 0.8 }); K('computerKeyboard', 14.95, 10.75, 0, { y: 0.8 });
+  openTable(14.95, 10.55, 1.54, 0.82, 0.81); K('chairDesk', 15.95, 11.45, 180); K('computerScreen', 14.95, 10.4, 0, { y: 0.8 }); K('computerKeyboard', 14.95, 10.75, 0, { y: 0.8 });
   K('lampSquareTable', 14.4, 10.4, 0, { y: 0.8 });
   // two desks face to face in the middle
   K('rugSquare', 14.6, 15.4, 0, { s: 1.7, tint: { carpet: '#9fb0a0', carpetDarker: PAL.forest } });
-  K('desk', 14.6, 14.95, 180); K('desk', 14.6, 15.8, 0);
+  openTable(14.6, 14.95, 1.54, 0.82, 0.81, 1); openTable(14.6, 15.8, 1.54, 0.82, 0.81, -1);
   K('chairDesk', 14.6, 14.05, 0, { tint: { carpet: PAL.moss } }); K('chairDesk', 14.6, 16.7, 180);
   K('laptop', 14.3, 14.95, 180, { y: 0.8 }); K('computerScreen', 14.7, 15.95, 180, { y: 0.8 }); K('computerKeyboard', 14.7, 15.7, 180, { y: 0.8 });
   K('books', 15.1, 14.9, 30, { y: 0.8 });
   // library wall and a waiting corner
   [0, 1, 2, 3].forEach((i) => K(i % 2 ? 'bookcaseClosed' : 'bookcaseOpen', 11.6 + i * 0.86, 19.6, 180));
   K('bookcaseClosedWide', 15.6, 19.6, 180); K('books', 11.6, 19.6, 0, { y: 0.95 }); K('books', 13.3, 19.6, 0, { y: 1.38 });
-  Y('couch', 18.9, 13.6, -90, { s: 0.85, tint: { blue: PAL.forest } }); Y('table_low', 17.78, 13.6, 90, { s: 0.6 });
+  Y('couch', 19.15, 13.6, -90, { s: 0.85, tint: { blue: PAL.forest } }); Y('table_low', 17.78, 13.6, 90, { s: 0.6 });
   K('pottedPlant', 19.3, 11.0, 0, { s: 1.4 }); K('pottedPlant', 10.7, 19.3, 0, { s: 1.2 }); K('trashcan', 12.6, 10.5, 0);
   K('lampRoundFloor', 19.4, 15.2, 0);
   frame('large_B', 17.3, 2.0, 10.12, 0); frame('medium', 19.88, 2.0, 13.6, -90);
@@ -358,7 +370,7 @@ export function buildShowroom(api) {
     collide(x0, z - depth / 2, x1, z + depth / 2, 0.52, 3.0);
     blob((x0 + x1) / 2, z, x1 - x0 + 0.6, depth + 0.7);
   }
-  rack(2.2, 7.6, 13.6); rack(2.2, 7.6, 16.7); rack(0.5, 9.5, 19.35, 0.8);
+  rack(2.2, 7.6, 13.6); rack(2.2, 7.6, 16.7); rack(0.5, 9.5, 19.55, 0.8);
   // pallets of boxes at the aisle ends
   for (const [x, z] of [[1.0, 11.2], [8.9, 16.7]]) {
     box(x, 0.07, z, 1.2, 0.14, 1.0, '#b98d5f', { solid: true });
