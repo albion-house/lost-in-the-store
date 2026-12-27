@@ -12,8 +12,13 @@ export const bodies = {
 }
 // Closer than this, with nothing solid between them, they have found each other.
 export const reach = 0.95
-// Maximum reach for a refuge the parent otherwise cannot catch from normal range.
+// Maximum reach for a refuge with no practical ordinary catching position.
 export const refugeReach = 1.5
+// A catch should not depend on pixel-perfect thumb control. A practical
+// ordinary catch gives a parent at least 15 cm of distance tolerance and
+// roughly 300 cm² of clear standing floor inside that tighter radius.
+export const practicalReach = 0.8
+export const practicalCatchArea = 0.03
 // A phone that goes quiet keeps its last push for this many seconds, then stops.
 export const coast = 0.6
 
@@ -64,26 +69,29 @@ function clearCatchLine(colliders, ax, az, bx, bz) {
   return true
 }
 
-// Only extend the range if there is no nearby parent footprint with a normal
-// clear catch. Sample on the same 2.5 cm lattice used for the fine floor audit,
-// with an additional resolved-footprint candidate for tight furniture edges.
-// Limit the search to relevant local boxes; it runs only for potential long catches.
-function normalCatchPosition(colliders, bx, bz) {
-  const nearby = colliders.filter(c => c.x0 <= bx + reach + PARENT.r &&
-    c.x1 >= bx - reach - PARENT.r && c.z0 <= bz + reach + PARENT.r &&
-    c.z1 >= bz - reach - PARENT.r)
+// Only extend range when the ordinary catch has no practical standing patch.
+// Count clear parent footprints in a 2.5 cm sample grid within 0.8 m, stopping
+// once the patch reaches 0.03 m². This retains 0.95 m catches at open edges,
+// yet avoids requiring a perfectly aligned approach to the centre of a tent
+// or a few centimetres of standing room beside a narrow crawl hole.
+// Only relevant local boxes are considered. This runs only for possible long catches.
+function practicalCatchPosition(colliders, bx, bz) {
+  const nearby = colliders.filter(c => c.x0 <= bx + practicalReach + PARENT.r &&
+    c.x1 >= bx - practicalReach - PARENT.r &&
+    c.z0 <= bz + practicalReach + PARENT.r &&
+    c.z1 >= bz - practicalReach - PARENT.r)
   const candidate = (x, z) =>
     x >= PARENT.r && x <= STORE.w - PARENT.r &&
     z >= PARENT.r && z <= STORE.d - PARENT.r &&
-    Math.hypot(x - bx, z - bz) < reach &&
+    Math.hypot(x - bx, z - bz) < practicalReach &&
     !blocked(nearby, PARENT, x, z) &&
     clearCatchLine(nearby, x, z, bx, bz)
-  const [x, z] = resolve(nearby, PARENT, bx, bz)
-  if (candidate(x, z)) return true
   const sample = 0.025
-  for (let iz = Math.ceil((bz - reach) / sample); iz <= Math.floor((bz + reach) / sample); iz++)
-    for (let ix = Math.ceil((bx - reach) / sample); ix <= Math.floor((bx + reach) / sample); ix++)
-      if (candidate(ix * sample, iz * sample)) return true
+  const needed = Math.ceil(practicalCatchArea / (sample * sample))
+  let clear = 0
+  for (let iz = Math.ceil((bz - practicalReach) / sample); iz <= Math.floor((bz + practicalReach) / sample); iz++)
+    for (let ix = Math.ceil((bx - practicalReach) / sample); ix <= Math.floor((bx + practicalReach) / sample); ix++)
+      if (candidate(ix * sample, iz * sample) && ++clear >= needed) return true
   return false
 }
 
@@ -93,11 +101,11 @@ export function reunited(colliders, [ax, az], [bx, bz]) {
   const apart = Math.hypot(bx - ax, bz - az)
   if (apart >= refugeReach) return false
   if (apart >= reach) {
-    // Ordinary floor, including the narrow band beside furniture and walls,
-    // retains exactly the same catch distance. True refuges are never permanent.
+    // Ordinary floor retains its reach. Baby-only edges with a practical
+    // normal catching patch do too; genuinely cramped refuges can extend.
     if (!blocked(colliders, PARENT, bx, bz) || blocked(colliders, BABY, bx, bz)) return false
     if (!clearCatchLine(colliders, ax, az, bx, bz)) return false
-    return !normalCatchPosition(colliders, bx, bz)
+    return !practicalCatchPosition(colliders, bx, bz)
   }
   return clearCatchLine(colliders, ax, az, bx, bz)
 }
