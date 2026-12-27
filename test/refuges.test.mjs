@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { layout } from '../src/showroom/layout.js'
-import { advance, bodies, reunited, refugeReach } from '../src/showroom/sim.js'
-import { blocked, BABY, PARENT, SHORTCUTS, STARTS, STORE } from '../src/showroom/kit.js'
+import { advance, bodies, reunited, reach, refugeReach } from '../src/showroom/sim.js'
+import { blocked, resolve, BABY, PARENT, SHORTCUTS, STARTS, STORE } from '../src/showroom/kit.js'
 
 const { colliders } = layout()
 
@@ -35,8 +35,11 @@ test('a reachable refuge permits a longer catch only through a clear line', () =
   assert.ok(reunited(colliders, [25.0, 17], [26.4, 17]))
   // Its solid side still prevents a reunion.
   assert.equal(reunited(colliders, [26.4, 16.0], [26.4, 17]), false)
-  // The teepee is catchable from a corner, not only a 4 cm strip.
-  assert.ok(reunited(colliders, [21.75, 14.55], [22.7, 15.3]))
+  // A true normal catch is possible along a teepee side, so the corner does not permit extra reach.
+  assert.equal(reunited(colliders, [21.75, 14.55], [22.7, 15.3]), false)
+  assert.ok(reunited(colliders, [21.78, 15.3], [22.7, 15.3]))
+  // Reviewer's reproduction: ordinary open floor beside furniture is not a refuge.
+  assert.equal(reunited(colliders, [15, 4.2], [15.87, 3.04]), false)
   // Regular open floor keeps the original reach; walls still stop any reach.
   assert.equal(reunited([], [0, 0], [1.2, 0]), false)
   assert.equal(reunited(colliders, [9.6, 5], [10.4, 5]), false)
@@ -78,18 +81,70 @@ test('every baby-reachable refuge has a parent-reachable catch position', () => 
       if (Math.hypot(dx, dz) * step < refugeReach)
         offsets.push([dx, dz, dx * dx + dz * dz])
   offsets.sort((a, b) => a[2] - b[2])
-  let refuges = 0, unreachable = 0, example
+  let refuges = 0, unreachable = 0, normalOnly = 0, extended = 0, edgeWitness = 0, example
   for (let i = 0; i < count; i++) {
     if (!baby[i] || parent[i]) continue
     refuges++
     const x = i % w, z = Math.floor(i / w)
-    const found = offsets.some(([dx, dz]) => {
+    const bx = x * step, bz = z * step
+    const reachable = ([dx, dz]) => {
       const xx = x + dx, zz = z + dz
-      return xx >= 0 && xx < w && zz >= 0 && zz < d && parent[zz * w + xx] &&
-        reunited(colliders, [xx * step, zz * step], [x * step, z * step])
-    })
+      return xx >= 0 && xx < w && zz >= 0 && zz < d && parent[zz * w + xx]
+    }
+    const catches = ([dx, dz]) => reunited(colliders,
+      [(x + dx) * step, (z + dz) * step], [bx, bz])
+    const apart = ([dx, dz]) => Math.hypot((x + dx) * step - bx, (z + dz) * step - bz)
+    const normal = offsets.find(o => apart(o) < reach && reachable(o) && catches(o))
+    // A continuous, unblocked parent footprint can sit on a furniture edge
+    // between sampled points. Certify such a normal witness by a short clear
+    // walk from an adjacent parent-reachable cell rather than treating the
+    // sampling grid itself as the physical limit of the parent.
+    function joinedToFloor(ax, az) {
+      for (let iz = Math.floor(az / step) - 1; iz <= Math.ceil(az / step) + 1; iz++)
+        for (let ix = Math.floor(ax / step) - 1; ix <= Math.ceil(ax / step) + 1; ix++) {
+          if (ix < 0 || ix >= w || iz < 0 || iz >= d || !parent[iz * w + ix]) continue
+          const px = ix * step, pz = iz * step
+          const n = Math.ceil(Math.hypot(px - ax, pz - az) / 0.002)
+          let clear = true
+          for (let j = 0; j <= n; j++) {
+            const t = n ? j / n : 0
+            if (blocked(colliders, PARENT, ax + (px - ax) * t, az + (pz - az) * t)) { clear = false; break }
+          }
+          if (clear) return true
+        }
+      return false
+    }
+    const witness = (ax, az) => Math.hypot(ax - bx, az - bz) < reach &&
+      !blocked(colliders, PARENT, ax, az) && reunited(colliders, [ax, az], [bx, bz]) && joinedToFloor(ax, az)
+    let edge = false
+    if (!normal) {
+      const [ax, az] = resolve(colliders, PARENT, bx, bz)
+      edge = witness(ax, az)
+      if (!edge && step > 0.025) {
+        for (let iz = Math.ceil((bz - reach) / 0.025); !edge && iz <= Math.floor((bz + reach) / 0.025); iz++)
+          for (let ix = Math.ceil((bx - reach) / 0.025); !edge && ix <= Math.floor((bx + reach) / 0.025); ix++)
+            edge = witness(ix * 0.025, iz * 0.025)
+      }
+    }
+    const long = o => apart(o) >= reach && reachable(o)
+    let found
+    if (normal || edge) {
+      normalOnly++
+      if (edge) edgeWitness++
+      // Check one long candidate for each normal-catchable location, choosing
+      // the nearest so the line is likely to be clear. Specific open-floor
+      // and teepee cases above pin the actual rule.
+      const candidate = offsets.find(long)
+      if (candidate) assert.equal(catches(candidate), false, 'unnecessary long catch at ' + [bx, bz])
+      found = true
+    } else {
+      found = offsets.some(o => long(o) && catches(o))
+      if (found) extended++
+    }
     if (!found) { unreachable++; example ||= [x * step, z * step] }
   }
+  console.log({ step, refuges, normalOnly, extended, edgeWitness, unreachable })
+  assert.ok(extended > 0 && normalOnly > 0, 'both kinds must exist')
   assert.ok(refuges > 0, 'baby-only space must stay in the game')
   assert.equal(unreachable, 0, `at least one refuge is impossible to catch: ${example}`)
 })
