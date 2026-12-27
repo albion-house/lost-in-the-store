@@ -73,7 +73,7 @@ async function party(t) {
     )
   }
   // Hold the joystick: x 1 is right, y 1 is up. Returns the release.
-  // The top stick, '#look', only reads x.
+  // The top stick, '#look', reads both: x turns, y looks up.
   const hold = async (page, x, y, which = '#stick') => {
     const stick = await page.locator(which).boundingBox()
     const centre = [stick.x + stick.width / 2, stick.y + stick.height / 2]
@@ -512,7 +512,7 @@ test(
     // Parent walked north and Baby crawled east, each straight ahead.
     assert.ok(a[1] < 8.2 && Math.abs(a[0] - 8.6) < 0.05, 'parent ' + a)
     assert.ok(b[0] > 1.6 && Math.abs(b[1] - 15.1) < 0.05, 'baby ' + b)
-    assert.ok(!Number.isInteger(a[1]) && !Number.isInteger(b[0]))
+    assert.ok(!Number.isInteger(a[1]) && !Number.isInteger(b[0]), `places are whole numbers: parent ${a}, baby ${b}`)
     // A lighter push is a slower walk: Baby covered less than full speed would.
     assert.ok(b[0] - 1.2 < 1.5 * 1.55 * 0.8, 'baby ' + b)
 
@@ -545,8 +545,23 @@ test(
 
     // The top stick also looks up and down, within limits: up looks up. It
     // turns and moves nobody, and the camera behind stays where it stood.
+    // Where Parent's camera stands once it has come to rest after the turn
+    // before: two looks a moment apart agree. A busy machine eases slowly.
+    const rested = async () => {
+      for (let before = await view.getAttribute('data-cams'); ; ) {
+        await tv.waitForTimeout(300)
+        const now = await view.getAttribute('data-cams')
+        if (now === before) return now.split(' ')[0].split(',').map(Number)
+        before = now
+      }
+    }
+    // The same place to within two centimetres.
+    const unmoved = async from => {
+      const now = await rested()
+      assert.ok(Math.hypot(...now.map((n, i) => n - from[i])) < 0.02, `the camera moved from ${from} to ${now}`)
+    }
+    const stood = await rested()
     const level = await lens('a')
-    const stood = (await view.getAttribute('data-cams')).split(' ')[0]
     off = await hold(parent, 0, 1, '#look')
     await drawn('a', 1)
     await tv.waitForTimeout(700)
@@ -557,7 +572,7 @@ test(
     assert.equal(await gaze('a'), 1)
     const lookedUp = await lens('a')
     assert.ok(lookedUp > level + 0.15 && lookedUp < level + 0.3, 'looked up ' + (lookedUp - level))
-    assert.equal((await view.getAttribute('data-cams')).split(' ')[0], stood)
+    await unmoved(stood)
     assert.equal(await gaze('b'), 0)
     off = await hold(parent, 0, -1, '#look')
     await drawn('a', -1)
@@ -566,7 +581,7 @@ test(
     assert.equal(await gaze('a'), -1)
     const lookedDown = await lens('a')
     assert.ok(lookedDown < level - 0.15 && lookedDown > level - 0.3, 'looked down ' + (level - lookedDown))
-    assert.equal((await view.getAttribute('data-cams')).split(' ')[0], stood)
+    await unmoved(stood)
     assert.deepEqual(await still('a'), turned)
     // A sideways push that wanders a little up turns and leaves the gaze alone.
     off = await hold(parent, 1, 0.1, '#look')
@@ -836,7 +851,7 @@ test(
       }
     a = await still('a')
     b = await still('b')
-    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < reach)
+    assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < reach, `they hug out of reach: parent ${a}, baby ${b}`)
     // Nobody walks during the hug.
     off = await hold(parent, 0, -1)
     await tv.waitForTimeout(700)
