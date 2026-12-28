@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { Miniflare } from 'miniflare'
+import { Miniflare, convertV4MiniflareOptions } from 'miniflare'
 import { chromium } from 'playwright'
 import jsQR from 'jsqr'
 import { PNG } from 'pngjs'
@@ -33,13 +33,14 @@ async function party(t, { roles = false } = {}) {
   const scratch = await mkdtemp(base + '/play-')
   process.env.TMPDIR = scratch
   t.after(() => rm(scratch, { recursive: true, force: true }))
-  const mf = new Miniflare({
+  // Use Miniflare 5’s supported migration adapter to preserve the isolated v4 fixture.
+  const mf = new Miniflare(convertV4MiniflareOptions({
     modules: true,
     scriptPath: 'site/dist/server/index.js',
     d1Databases: ['DB'],
     host: '127.0.0.1',
     compatibilityDate: '2026-06-01'
-  })
+  }))
   t.after(() => mf.dispose())
   const url = (await mf.ready).origin
   const browser = await chromium.launch()

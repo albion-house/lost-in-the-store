@@ -42,6 +42,9 @@ Creating a room clears expired rows.
 ## Local playtest
 
 Use Node 24 or 26 with npm. Install Chromium once for the pinned Playwright.
+Miniflare 5 is a development-only dependency. Both test fixtures use its documented
+v4 options adapter to preserve isolated, loopback-only test servers and local D1.
+Run `npm audit` after dependency upgrades; do not force a major upgrade without testing.
 
 ```sh
 npm ci
