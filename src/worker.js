@@ -155,7 +155,9 @@ function connect(db, code) {
       }
       if (!role) {
         return send({
-          error: (await read()) ? 'Both phones are connected' : 'Check the room code'
+          error: (await read())
+            ? 'Both phones are connected. Try another room.'
+            : 'Room not found or expired. Check the TV code.'
         })
       }
       // A page from 0.2.0 or earlier steps by tile. It has to load this release.

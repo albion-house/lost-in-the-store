@@ -747,7 +747,7 @@ test(
       await link.waitFor()
       assert.equal(await link.getAttribute('href'), '/changelog#' + version)
     }
-    assert.equal(label, '0.11.0 · Peekaboo')
+    assert.equal(label, '0.12.0 · Next Room')
     await baby.getByRole('link', { name: label }).tap()
     await baby.waitForURL(url + '/changelog#' + version)
     const entries = await baby.locator('article h2').allInnerTexts()
@@ -791,7 +791,7 @@ test(
       a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y
     // Every control is whole, clear of the others and clear of the footer.
     const clear = async (width, height) => {
-      const parts = ['#look', '#stick', '#pad', '#reload', '#version', '#who']
+      const parts = ['#look', '#stick', '#pad', '#change-playing', '#reload', '#version', '#who']
       const boxes = await Promise.all(parts.map(box))
       for (let i = 0; i < parts.length; i++) {
         const at = boxes[i]
@@ -1147,7 +1147,7 @@ test(
       await baby.setViewportSize({ width, height })
       const pill = await baby.locator('#damage').boundingBox()
       assert.ok(pill.x >= 0 && pill.x + pill.width <= width && pill.y >= 0, 'the bill runs off at ' + width)
-      for (const part of ['#look', '#stick', '#pad', '#reload', '#version', '#who h2']) {
+      for (const part of ['#look', '#stick', '#pad', '#change-playing', '#reload', '#version', '#who h2']) {
         const at = await baby.locator(part).boundingBox()
         assert.ok(
           pill.x + pill.width <= at.x || at.x + at.width <= pill.x || pill.y + pill.height <= at.y || at.y + at.height <= pill.y,
@@ -1639,6 +1639,166 @@ test(
     )
     await off()
     await found('hidden')
+    assert.deepEqual(errors, [])
+  }
+)
+
+test(
+  'a joined phone can change TV rooms without moving or reconnecting to the old room',
+  { timeout: 120000 },
+  async t => {
+    const { browser, mf, url, tv, parent, baby, errors } = await party(t)
+    const tvB = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const parentB = await browser.newPage(phone)
+    const babyB = await browser.newPage(phone)
+    for (const page of [tvB, parentB, babyB]) {
+      page.on('pageerror', e => errors.push(e.message))
+      page.setDefaultTimeout(15000)
+    }
+    async function openRoom(page) {
+      await page.goto(url + '/?tv')
+      const code = page.locator('#code').filter({ hasText: /^\d{6}$/ })
+      await code.waitFor()
+      return code.innerText()
+    }
+    const a = await openRoom(tv), b = await openRoom(tvB)
+    assert.notEqual(a, b)
+    const { code: expired } = await (await fetch(url + '/rooms', { method: 'POST' })).json()
+    const db = await mf.getD1Database('DB')
+    await db.prepare('UPDATE games SET expires=0 WHERE code=?').bind(expired).run()
+    const row = code => db.prepare('SELECT * FROM games WHERE code=?').bind(code).first()
+    const sockets = []
+    parent.on('websocket', ws => sockets.push(ws))
+    const qr = PNG.sync.read(await tv.locator('#qr svg').screenshot())
+    await parent.goto(jsQR(new Uint8ClampedArray(qr.data), qr.width, qr.height).data)
+    await parent.getByText('You’re Parent').waitFor()
+    await baby.goto(url + '/?join')
+    await baby.getByLabel('Enter the TV code').fill(a)
+    await baby.getByRole('button', { name: 'Join game' }).tap()
+    await baby.getByText('You’re Baby').waitFor()
+    await parentB.goto(url + '/?join=' + b)
+    await parentB.getByText('You’re Parent').waitFor()
+    await babyB.goto(url + '/?join=' + b)
+    await babyB.getByText('You’re Baby').waitFor()
+    const old = sockets.find(ws => ws.url().endsWith('/ws/' + a))
+    const original = await row(a)
+    const occupied = await row(b)
+    const change = parent.getByRole('button', { name: 'Change room', exact: true })
+    const dialog = parent.getByRole('dialog', { name: 'Change room' })
+    const code = dialog.getByLabel('Enter the new six-digit TV code')
+    const join = dialog.getByRole('button', { name: 'Join room' })
+    const cancel = dialog.getByRole('button', { name: 'Cancel' })
+    const stillInA = async () => {
+      assert.equal(parent.url(), url + '/?join=' + a)
+      assert.equal(old.isClosed(), false)
+      assert.equal(sockets.filter(ws => ws.url().endsWith('/ws/' + a)).length, 1)
+      const current = await row(a)
+      assert.deepEqual([current.akey, current.bkey], [original.akey, original.bkey])
+    }
+
+    await change.tap()
+    await code.fill('123')
+    await join.tap()
+    assert.equal(await code.evaluate(input => input.validity.patternMismatch), true)
+    assert.equal(sockets.length, 1)
+    for (const [attempt, message] of [
+      ['000000', 'Room not found or expired. Check the TV code.'],
+      [expired, 'Room not found or expired. Check the TV code.'],
+      [b, 'Both phones are connected. Try another room.']
+    ]) {
+      await code.fill(attempt)
+      await join.tap()
+      await dialog.getByRole('status').filter({ hasText: message }).waitFor()
+      await stillInA()
+    }
+    await cancel.tap()
+    await dialog.waitFor({ state: 'hidden' })
+    await parent.getByText('You’re Parent').waitFor()
+
+    // Cancel while there's an unanswered handshake. Both the candidate
+    // socket and any automatic retry must go away.
+    const handshake = Promise.withResolvers()
+    const pendingClose = Promise.withResolvers()
+    let stall = true
+    let attempts = 0
+    await parent.routeWebSocket('**/ws/' + b, ws => {
+      attempts++
+      if (!stall) return ws.connectToServer()
+      ws.onMessage(handshake.resolve)
+      ws.onClose(pendingClose.resolve)
+    })
+    await change.tap()
+    await code.fill(b)
+    await join.tap()
+    assert.match(await handshake.promise, /^[a-f0-9-]{36}$/)
+    await cancel.tap()
+    await pendingClose.promise
+    await stillInA()
+    assert.equal(attempts, 1)
+    assert.deepEqual([(await row(b)).akey, (await row(b)).bkey], [occupied.akey, occupied.bkey])
+    stall = false
+
+    // Change room stays available on the win screen and after replay.
+    await db.prepare('UPDATE games SET won=1 WHERE code=?').bind(a).run()
+    await parent.locator('#win').waitFor()
+    await parent.locator('#win').getByRole('button', { name: 'Change room' }).tap()
+    await cancel.tap()
+    await parent.getByRole('button', { name: 'Play again' }).tap()
+    await parent.locator('#win').waitFor({ state: 'hidden' })
+
+    // Free Baby in B while its other phone remains connected.
+    await babyB.context().close()
+    await db.prepare('UPDATE games SET btime=0 WHERE code=?').bind(b).run()
+    await tv.locator('#tv[data-round="1"]').waitFor({ state: 'attached' })
+    const heading = (await tv.locator('#tv').getAttribute('data-a')).split(',')[2]
+    await parent.keyboard.down('q')
+    await tv.waitForFunction(before =>
+      document.querySelector('#tv').dataset.a.split(',')[2] !== before, heading)
+    const oldClosed = old.waitForEvent('close')
+    await change.tap()
+    await code.fill(b)
+    await stillInA()
+    await join.tap()
+    await parent.getByText('You’re Baby').waitFor()
+    await oldClosed
+    await parent.keyboard.up('q')
+    assert.equal(parent.url(), url + '/?join=' + b)
+    const stopped = await row(a)
+    assert.equal(JSON.parse(stopped.ap)[3], 0)
+    const seated = await row(b)
+    assert.equal(seated.akey, occupied.akey)
+    assert.notEqual(seated.bkey, occupied.bkey)
+    assert.notEqual(seated.bkey, original.akey)
+    assert.equal(JSON.parse(seated.bp)[3], 0)
+    const bBaby = (await tvB.locator('#tv').getAttribute('data-b')).split(',')[2]
+    await parent.keyboard.down('q')
+    await tvB.waitForFunction(before =>
+      document.querySelector('#tv').dataset.b.split(',')[2] !== before, bBaby)
+    await parent.keyboard.up('q')
+
+    const aBaby = JSON.parse(stopped.bp)[2]
+    await baby.keyboard.down('q')
+    await tv.waitForFunction(heading =>
+      Number(document.querySelector('#tv').dataset.b?.split(',')[2]) !== heading, aBaby)
+    await baby.keyboard.up('q')
+    // Leave the original page running past the 650 ms reconnect delay.
+    await parent.waitForTimeout(850)
+    assert.equal(sockets.filter(ws => ws.url().endsWith('/ws/' + a)).length, 1)
+    await parent.reload()
+    await parent.getByText('You’re Baby').waitFor()
+    await change.waitFor()
+    assert.equal(parent.url(), url + '/?join=' + b)
+    assert.equal((await row(b)).bkey, seated.bkey)
+    assert.equal((await row(b)).round, occupied.round)
+    assert.equal(attempts, 3)
+    const finalA = await row(a)
+    assert.equal(finalA.atime, stopped.atime)
+    assert.equal(finalA.ap, stopped.ap)
+    assert.equal(finalA.round, 1)
+    assert.equal(finalA.bkey, original.bkey)
+    assert.equal(await tv.locator('#code').innerText(), a)
+    assert.equal(await tvB.locator('#code').innerText(), b)
+    assert.equal(sockets.filter(ws => ws.url().endsWith('/ws/' + a)).length, 1)
     assert.deepEqual(errors, [])
   }
 )

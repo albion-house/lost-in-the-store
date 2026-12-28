@@ -19,8 +19,8 @@ const status = $('#status')
 const beat = 250,
   gap = 120
 let socket,
-  timer,
   retry,
+  againDelay,
   last,
   scene,
   beating,
@@ -177,7 +177,9 @@ function render({ p, online, role, round, won: found, broke = [], by = [], cost 
     c.clearRect(-65, -65, 130, 130)
     person(c, baby)
     last = role
+    $('#win [data-change-room]').hidden = false
   }
+  if (!tv) $('#change-playing').hidden = found
   // Everyone stays connected after a win, so Play again reaches all three.
   if (won !== found) {
     won = found
@@ -185,47 +187,59 @@ function render({ p, online, role, round, won: found, broke = [], by = [], cost 
     stop()
     // A thumb still on the stick must not start the next round by accident.
     $('#again').disabled = true
+    clearTimeout(againDelay)
     if (won)
-      setTimeout(() => {
+      againDelay = setTimeout(() => {
         $('#again').disabled = false
         if (!$('#again').hidden) $('#again').focus()
       }, 1000)
   }
 }
-function connect(code) {
-  clearTimeout(retry)
-  $('form').hidden = true
-  status.textContent = 'Connecting…'
-  joined = true
-  awake()
-  const ws = (socket = new WebSocket(
+const roomSocket = code =>
+  new WebSocket(
     (location.protocol === 'https:' ? 'wss://' : 'ws://') +
       location.host +
       '/ws/' +
       code
-  ))
+  )
+function playerKey(code) {
+  const id = 'player-' + code
+  if (!localStorage.getItem(id)) localStorage.setItem(id, crypto.randomUUID())
+  return localStorage.getItem(id)
+}
+function connect(code, ws = roomSocket(code), accepted) {
+  clearTimeout(retry)
+  socket = ws
+  $('#join').hidden = true
+  status.textContent = accepted ? '' : 'Connecting…'
+  joined = true
+  awake()
   let received = Date.now(),
+    timer,
     failed = false
-  ws.onopen = () => {
-    awake()
-    const id = 'player-' + code
-    if (!tv && !localStorage.getItem(id))
-      localStorage.setItem(id, crypto.randomUUID())
-    const host = localStorage.getItem('host-' + code)
-    // Only the TV that opened the room may start a new round.
-    $('#again').hidden = tv && !host
-    send(tv ? (host ? 'tv ' + host : 'tv') : localStorage.getItem(id))
+  const watch = () => {
     let asked = 0
     timer = setInterval(() => {
+      if (socket !== ws || ws.readyState !== WebSocket.OPEN) return
       if (Date.now() - received > 8000) ws.close()
       // The TV follows play closely. Everyone watches a win screen for a reset.
       else if (Date.now() - asked >= (won ? 600 : tv ? 0 : 1500)) {
         asked = Date.now()
-        send('sync')
+        ws.send('sync')
       }
     }, 150)
   }
+  ws.onopen = () => {
+    if (socket !== ws) return
+    awake()
+    const host = localStorage.getItem('host-' + code)
+    // Only the TV that opened the room may start a new round.
+    $('#again').hidden = tv && !host
+    ws.send(tv ? (host ? 'tv ' + host : 'tv') : playerKey(code))
+    watch()
+  }
   ws.onmessage = e => {
+    if (socket !== ws) return
     received = Date.now()
     const state = JSON.parse(e.data)
     status.textContent = state.error || ''
@@ -241,16 +255,22 @@ function connect(code) {
     } else {
       last = null
       $('#controls').hidden = true
-      $('form').hidden = false
+      for (const button of changeButtons) button.hidden = true
+      $('#join').hidden = false
     }
   }
   ws.onclose = () => {
     clearInterval(timer)
+    if (socket !== ws) return
     stop()
     if (!failed) {
       status.textContent = 'Reconnecting…'
       retry = setTimeout(() => connect(code), 650)
     }
+  }
+  if (accepted) {
+    render(accepted)
+    watch()
   }
 }
 async function host() {
@@ -305,10 +325,89 @@ function join(code) {
   history.replaceState(null, '', '/?join=' + code)
   connect(code)
 }
+const changeButtons = document.querySelectorAll('[data-change-room]')
+function changeRooms() {
+  const dialog = $('#change-room'),
+    input = $('#new-room'),
+    submit = $('#join-new'),
+    message = $('#change-status')
+  let candidate, timeout
+  function discard() {
+    const ws = candidate
+    candidate = undefined
+    clearTimeout(timeout)
+    return ws
+  }
+  function cancel() {
+    discard()?.close()
+    dialog.close()
+  }
+  function error(text) {
+    discard()?.close()
+    message.textContent = text
+    submit.disabled = false
+    input.disabled = false
+    input.focus()
+  }
+  for (const button of changeButtons) button.onclick = () => {
+    stop()
+    input.value = ''
+    message.textContent = ''
+    submit.disabled = input.disabled = false
+    dialog.showModal()
+  }
+  dialog.oncancel = e => {
+    e.preventDefault()
+    cancel()
+  }
+  $('#cancel-change').onclick = cancel
+  dialog.querySelector('form').onsubmit = e => {
+    e.preventDefault()
+    if (candidate || !/^\d{6}$/.test(input.value)) return
+    const code = input.value
+    if (code === new URLSearchParams(location.search).get('join')) {
+      error('You’re already in this room.')
+      return
+    }
+    message.textContent = 'Checking room…'
+    submit.disabled = input.disabled = true
+    const ws = (candidate = roomSocket(code))
+    const unavailable = 'Couldn’t connect. Try again.'
+    timeout = setTimeout(() => error(unavailable), 8000)
+    ws.onclose = () => {
+      if (candidate === ws) error(unavailable)
+    }
+    ws.onopen = () => {
+      if (candidate === ws) ws.send(playerKey(code))
+    }
+    ws.onmessage = e => {
+      if (candidate !== ws) return
+      const state = JSON.parse(e.data)
+      if (state.error) return error(state.error)
+      if (state.role !== 'a' && state.role !== 'b') return error(unavailable)
+      discard()
+      // Stop the old room's push before closing its socket. From here on,
+      // only the accepted socket can render state or schedule reconnection.
+      stop()
+      const old = socket
+      clearTimeout(againDelay)
+      clearTimeout(hush)
+      won = false
+      last = fallen = said = undefined
+      $('#win').hidden = true
+      $('#fell').textContent = ''
+      history.replaceState(null, '', '/?join=' + code)
+      connect(code, ws, state)
+      old?.close()
+      dialog.close()
+    }
+  }
+}
 if (tv) host()
 else {
   $('#phone').hidden = false
-  $('form').onsubmit = e => {
+  changeRooms()
+  $('#join').onsubmit = e => {
     e.preventDefault()
     join($('#room').value)
   }
@@ -413,8 +512,9 @@ else {
   }
   window.onkeydown = e => {
     const key = e.key.toLowerCase()
-    if (!keys[key] || $('#controls').hidden || e.target.matches('input')) return
+    if (!keys[key] || $('#controls').hidden || $('#change-room').open || e.target.matches('input')) return
     e.preventDefault()
+    if (e.repeat) return
     down.add(key)
     typed()
   }
