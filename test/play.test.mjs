@@ -1032,7 +1032,8 @@ test(
     // A wall stops Parent: the west wall of the warehouse, 10 cm thick here.
     await stand(code, [1.2, 15.1, -90], [25, 3, 0])
     off = await hold(parent, 0, 1)
-    await tv.waitForTimeout(900)
+    // Observe movement toward the wall before checking that the pose settles.
+    await tv.waitForFunction(() => Number(document.querySelector('#tv').dataset.a.split(',')[0]) < 0.5)
     a = await still('a')
     await off()
     assert.ok(Math.abs(a[0] - 0.4) < 0.02 && Math.abs(a[1] - 15.1) < 0.02, 'wall ' + a)
@@ -1041,7 +1042,7 @@ test(
     await stand(code, [4.6, 7.4, 0], [25, 3, 0])
     await parent.mouse.move(...up)
     await parent.mouse.down()
-    await tv.waitForTimeout(900)
+    await tv.waitForFunction(() => Number(document.querySelector('#tv').dataset.a.split(',')[1]) > 7.6)
     a = await still('a')
     await parent.mouse.up()
     assert.ok(a[1] > 7.6 && a[1] < 8.45 && Math.abs(a[0] - 4.6) < 0.02, 'sofa ' + a)
@@ -1089,7 +1090,7 @@ test(
     // Parent tries the same hole and stays in the kitchens.
     await stand(code, [21.85, 9.2, 0], [21.85, 11.6, 0])
     off = await hold(parent, 0, 1)
-    await tv.waitForTimeout(900)
+    await tv.waitForFunction(() => Number(document.querySelector('#tv').dataset.a.split(',')[1]) > 9.5)
     a = await still('a')
     await off()
     assert.ok(Math.abs(a[1] - 9.6) < 0.02, 'hole ' + a)
