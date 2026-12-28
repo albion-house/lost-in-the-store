@@ -21,6 +21,10 @@ const beat = 250,
 let socket,
   retry,
   againDelay,
+  revealDelay,
+  currentRound,
+  roleChoice = false,
+  canReplay = !tv,
   last,
   scene,
   beating,
@@ -49,7 +53,8 @@ function tell() {
   // Older Workers accept only turn and forward, or those and strafe. Keep
   // those controls usable during a rollout until the room reconnects to a
   // Worker that takes them all.
-  send('m ' + text.split(' ').slice(0, takes).join(' '))
+  const command = roleChoice ? 'move ' + currentRound : 'm'
+  send(command + ' ' + text.split(' ').slice(0, takes).join(' '))
   if (!still) beating = setTimeout(tell, beat)
 }
 // Looking and moving are held apart, so neither ever changes the other. The
@@ -114,7 +119,36 @@ addEventListener('pointerdown', awake)
 // did it, what it was and what it costs. The TV says every one, and a phone
 // says its own player's, where the player is looking.
 let fallen, hush, said
-const names = { a: 'Parent', b: 'Baby' }
+const names = { a: 'Parent', b: 'Baby', random: 'Random' }
+const replayNames = { keep: 'Keep roles', swap: 'Swap roles', random: 'Random again' }
+
+function roleOptions(picker, submit) {
+  picker.append($('#role-options').content.cloneNode(true))
+  const buttons = [...picker.querySelectorAll('[data-pick]')]
+  for (const button of buttons) button.onclick = () => {
+    for (const option of buttons) option.disabled = true
+    submit(button.dataset.pick)
+  }
+  return ({ busy = [], selected, notice }) => {
+    picker.hidden = false
+    picker.querySelector('.role-message').textContent =
+      notice || (selected ? `You picked ${names[selected]}. Waiting for the other phone…` : '')
+    for (const button of buttons) {
+      const pick = button.dataset.pick
+      button.disabled = busy.includes(pick) || pick === selected
+      if (pick !== 'random')
+        button.textContent = names[pick] + (busy.includes(pick) ? ' · Taken' : '')
+    }
+  }
+}
+function reveal(text) {
+  const el = $('#role-reveal')
+  clearTimeout(revealDelay)
+  el.textContent = text
+  el.hidden = false
+  revealDelay = setTimeout(() => { el.hidden = true }, 2500)
+}
+
 function damage(broke, by, cost, role) {
   $('#damage').hidden = !cost
   $('#bill').textContent = '$' + cost
@@ -133,7 +167,30 @@ function damage(broke, by, cost, role) {
     said = ''
   }, 3500)
 }
-function render({ p, online, role, round, won: found, broke = [], by = [], cost = 0, fly = null, sprung = [] }) {
+function render({ p, online, role, round, roleChoice: choosing, votes, won: found, broke = [], by = [], cost = 0, fly = null, sprung = [] }) {
+  const newRound = currentRound !== round
+  currentRound = round
+  roleChoice = Boolean(choosing)
+  if (newRound && roleChoice) {
+    stop()
+    reveal(tv ? 'Roles are in! Find each other!' : 'Roles are in! You’re ' + names[role] + '!')
+  }
+  $('#again').hidden = roleChoice || !canReplay
+  const replay = $('#replay-roles')
+  replay.hidden = !roleChoice || !found
+  if (roleChoice && found) {
+    const pick = votes?.[role === 'a' ? 0 : 1]
+    $('#replay-message').textContent = tv
+      ? 'Both phones choose how to play the next round.'
+      : pick
+      ? 'You picked ' + replayNames[pick] + '. Waiting for the other phone to agree.'
+      : 'Both phones must choose the same option.'
+    for (const button of replay.querySelectorAll('[data-replay]')) {
+      button.hidden = tv
+      button.disabled = button.dataset.replay === pick
+    }
+  }
+  $('#role-picker').hidden = true
   takes = p[0].length < 7 ? 2 : p[0].length < 9 ? 3 : 4
   damage(broke, by, cost, role)
   // Every screen says so while the baby is in the air and just after. A
@@ -234,8 +291,8 @@ function connect(code, ws = roomSocket(code), accepted) {
     awake()
     const host = localStorage.getItem('host-' + code)
     // Only the TV that opened the room may start a new round.
-    $('#again').hidden = tv && !host
-    ws.send(tv ? (host ? 'tv ' + host : 'tv') : playerKey(code))
+    canReplay = !tv || Boolean(host)
+    ws.send(tv ? (host ? 'tv ' + host : 'tv') : 'choose ' + playerKey(code))
     watch()
   }
   ws.onmessage = e => {
@@ -243,7 +300,7 @@ function connect(code, ws = roomSocket(code), accepted) {
     received = Date.now()
     const state = JSON.parse(e.data)
     status.textContent = state.error || ''
-    if (!state.error) return render(state)
+    if (!state.error) return renderRoom(state)
     failed = true
     sleep()
     won = false
@@ -255,6 +312,7 @@ function connect(code, ws = roomSocket(code), accepted) {
     } else {
       last = null
       $('#controls').hidden = true
+      $('#role-picker').hidden = true
       for (const button of changeButtons) button.hidden = true
       $('#join').hidden = false
     }
@@ -269,7 +327,7 @@ function connect(code, ws = roomSocket(code), accepted) {
     }
   }
   if (accepted) {
-    render(accepted)
+    renderRoom(accepted)
     watch()
   }
 }
@@ -279,7 +337,7 @@ async function host() {
   let code = params.get('tv')
   if (!/^\d{6}$/.test(code)) {
     try {
-      const response = await fetch('/rooms', { method: 'POST' })
+      const response = await fetch('/rooms?roles', { method: 'POST' })
       const room = await response.json()
       code = room.code
       localStorage.setItem('host-' + code, room.host)
@@ -326,15 +384,49 @@ function join(code) {
   connect(code)
 }
 const changeButtons = document.querySelectorAll('[data-change-room]')
+const showRoles = roleOptions($('#role-picker'), pick => send('pick ' + pick))
+function renderRoom(state) {
+  if (!state.lobby) return render(state)
+  const lobby = state.lobby
+  if (tv) {
+    $('#a').textContent = lobby.selected === 'a' ? 'Picked' : 'Waiting'
+    $('#b').textContent = lobby.selected === 'b' ? 'Picked' : 'Waiting'
+    status.textContent = lobby.selected === 'random' ? 'One phone picked Random' : ''
+    return
+  }
+  $('#controls').hidden = true
+  $('#change-playing').hidden = !lobby.selected
+  showRoles(lobby)
+}
+for (const button of document.querySelectorAll('[data-replay]'))
+  button.onclick = () => send('replay ' + currentRound + ' ' + button.dataset.replay)
+
 function changeRooms() {
   const dialog = $('#change-room'),
     input = $('#new-room'),
     submit = $('#join-new'),
     message = $('#change-status')
-  let candidate, timeout
+  const picker = $('#change-roles')
+  let candidate, timeout, probe
+  const unavailable = 'Couldn’t connect. Try again.'
+  const watchCandidate = () => {
+    clearTimeout(timeout)
+    timeout = setTimeout(() => error(unavailable), 8000)
+  }
+  const stopProbe = () => {
+    clearInterval(probe)
+    probe = undefined
+  }
+  const showChoices = roleOptions(picker, pick => {
+    if (!candidate) return
+    stopProbe()
+    watchCandidate()
+    candidate.send('pick ' + pick)
+  })
   function discard() {
     const ws = candidate
     candidate = undefined
+    stopProbe()
     clearTimeout(timeout)
     return ws
   }
@@ -345,6 +437,7 @@ function changeRooms() {
   function error(text) {
     discard()?.close()
     message.textContent = text
+    picker.hidden = true
     submit.disabled = false
     input.disabled = false
     input.focus()
@@ -352,6 +445,7 @@ function changeRooms() {
   for (const button of changeButtons) button.onclick = () => {
     stop()
     input.value = ''
+    picker.hidden = true
     message.textContent = ''
     submit.disabled = input.disabled = false
     dialog.showModal()
@@ -372,19 +466,27 @@ function changeRooms() {
     message.textContent = 'Checking room…'
     submit.disabled = input.disabled = true
     const ws = (candidate = roomSocket(code))
-    const unavailable = 'Couldn’t connect. Try again.'
-    timeout = setTimeout(() => error(unavailable), 8000)
+    watchCandidate()
     ws.onclose = () => {
       if (candidate === ws) error(unavailable)
     }
     ws.onopen = () => {
-      if (candidate === ws) ws.send(playerKey(code))
+      if (candidate === ws) ws.send('choose ' + playerKey(code))
     }
     ws.onmessage = e => {
       if (candidate !== ws) return
       const state = JSON.parse(e.data)
       if (state.error) return error(state.error)
-      if (state.role !== 'a' && state.role !== 'b') return error(unavailable)
+      if (state.lobby && !state.lobby.selected) {
+        clearTimeout(timeout)
+        message.textContent = ''
+        showChoices(state.lobby)
+        probe ??= setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) ws.send('sync')
+        }, 1500)
+        return
+      }
+      if (!state.lobby && state.role !== 'a' && state.role !== 'b') return error(unavailable)
       discard()
       // Stop the old room's push before closing its socket. From here on,
       // only the accepted socket can render state or schedule reconnection.
@@ -392,6 +494,10 @@ function changeRooms() {
       const old = socket
       clearTimeout(againDelay)
       clearTimeout(hush)
+      clearTimeout(revealDelay)
+      $('#role-reveal').hidden = true
+      currentRound = undefined
+      roleChoice = false
       won = false
       last = fallen = said = undefined
       $('#win').hidden = true

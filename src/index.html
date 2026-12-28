@@ -24,6 +24,7 @@
   <form id="join"><label for="room">Enter the TV code</label>
   <input inputmode="numeric" autocomplete="off" id="room" required pattern="[0-9]{6}" maxlength="6" placeholder="000000">
   <button>Join game</button><a href="/?tv">Use as TV</a></form>
+  <section id="role-picker" class="role-picker" hidden aria-label="Choose a role"></section>
   <div id="controls" hidden>
     <div id="who"><canvas width="130" height="130"></canvas><h2></h2></div>
     <div id="look" aria-hidden="true"><i></i></div>
@@ -44,14 +45,29 @@
     <label for="new-room">Enter the new six-digit TV code</label>
     <input id="new-room" inputmode="numeric" autocomplete="off" required pattern="[0-9]{6}" maxlength="6" autofocus>
     <p id="change-status" role="status"></p>
+    <section id="change-roles" class="role-picker" hidden aria-label="Choose a role"></section>
     <button id="join-new">Join room</button>
     <button id="cancel-change" type="button">Cancel</button>
   </form>
 </dialog>
+<template id="role-options">
+  <h2>Choose a role</h2>
+  <p class="role-message" role="status"></p>
+  <button data-pick="a" type="button">Parent</button>
+  <button data-pick="b" type="button">Baby</button>
+  <button data-pick="random" type="button">Random · Coin toss</button>
+</template>
+<div id="role-reveal" role="status" hidden></div>
 <div id="damage" hidden>Damage <b id="bill">$0</b><span id="fell" role="status"></span></div>
 <div id="status" role="status"></div>
 <div id="win" hidden><div>♥<h2>Found each other!</h2>Big hugs all around! <span id="tab"></span>
   <button id="again">Play again</button>
+  <section id="replay-roles" hidden aria-label="Choose roles for the next round">
+    <p id="replay-message" role="status"></p>
+    <button data-replay="keep">Keep roles</button>
+    <button data-replay="swap">Swap roles</button>
+    <button data-replay="random">Random again</button>
+  </section>
   <button data-change-room hidden>Change room</button></div></div>
 <footer>
   <button id="change-playing" data-change-room hidden>Change room</button>

@@ -9,8 +9,11 @@ The store is the Hazelnook showroom in 3D. The TV follows Parent on the
 left and Baby on the right. Press **V** or the TV view button to switch to
 first person and back. The TV remembers the choice for that room. A player
 who stands still looks about, so the camera behind sees their face.
-The first phone moves Parent and the
-second moves Baby. Each phone has two round sticks. The top one looks:
+In a new showroom room, each phone chooses **Parent**, **Baby**, or
+**Random · Coin toss**. If one phone picks a role, Random takes the other
+role. After a hug, both phones can agree to **Keep roles**, **Swap roles**,
+or choose **Random again**. Earlier rooms keep their original join and
+replay controls. Each phone has two round sticks. The top one looks:
 sideways turns, and up and down look up and down within limits, with up
 looking up. The bottom one walks any way it is pushed, forward, back, sideways or
 between, without turning; a harder push is faster. The cross of arrow buttons
@@ -20,15 +23,14 @@ behind the sofa, where Parent cannot. Get within arm's reach, with no wall
 between, and all three screens say **Found each other!** while the TV shows
 one picture of Parent scooping Baby up, among floating hearts and falling
 confetti. Press **Play again**
-on any screen for new starting places. Both phones stay paired and keep their
-roles. **Fullscreen** fills the TV. **Classic store** on the TV opens the tile
+in an earlier room for new starting places with the same roles. **Fullscreen** fills the TV. **Classic store** on the TV opens the tile
 store from 0.2.0 at /classic.
 
 On a joined showroom phone, tap **Change room**, enter the other TV’s
 six-digit code, and tap **Join room**. The phone stays connected to its
 current room until the new room accepts it. **Cancel** returns to the game.
 
-Every screen shows the version, such as 0.12.0 · Next Room, linked to the
+Every screen shows the version, such as 0.13.0 · Coin Toss, linked to the
 [changelog](src/changelog.html) the Site serves at /changelog.
 [version.js](src/version.js) names the release.
 

@@ -24,7 +24,10 @@ const phone = {
 }
 
 // The actual Worker with local D1, a TV and two phones in separate contexts.
-async function party(t) {
+const legacyTV = (page, url) =>
+  page.route(/\/rooms\?roles$/, route => route.continue({ url: url + '/rooms' }))
+
+async function party(t, { roles = false } = {}) {
   await mkdir(base, { recursive: true })
   const scratch = await mkdtemp(base + '/play-')
   process.env.TMPDIR = scratch
@@ -41,6 +44,7 @@ async function party(t) {
   const browser = await chromium.launch()
   t.after(() => browser.close())
   const tv = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  if (!roles) await legacyTV(tv, url)
   const parent = await browser.newPage(phone),
     baby = await browser.newPage(phone)
   const errors = []
@@ -747,7 +751,7 @@ test(
       await link.waitFor()
       assert.equal(await link.getAttribute('href'), '/changelog#' + version)
     }
-    assert.equal(label, '0.12.0 · Next Room')
+    assert.equal(label, '0.13.0 · Coin Toss')
     await baby.getByRole('link', { name: label }).tap()
     await baby.waitForURL(url + '/changelog#' + version)
     const entries = await baby.locator('article h2').allInnerTexts()
@@ -1649,6 +1653,7 @@ test(
   async t => {
     const { browser, mf, url, tv, parent, baby, errors } = await party(t)
     const tvB = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    await legacyTV(tvB, url)
     const parentB = await browser.newPage(phone)
     const babyB = await browser.newPage(phone)
     for (const page of [tvB, parentB, babyB]) {
@@ -1730,7 +1735,7 @@ test(
     await change.tap()
     await code.fill(b)
     await join.tap()
-    assert.match(await handshake.promise, /^[a-f0-9-]{36}$/)
+    assert.match(await handshake.promise, /^choose [a-f0-9-]{36}$/)
     await cancel.tap()
     await pendingClose.promise
     await stillInA()
@@ -1841,5 +1846,148 @@ test(
     await tv.getByRole('link', { name: 'Back to the showroom' }).click()
     await tv.locator('#view').waitFor()
     assert.deepEqual(errors, [])
+  }
+)
+
+test('showroom phones choose roles, agree to swap and choose again after Change room',
+  { timeout: 120000 },
+  async t => {
+    const { browser, mf, url, tv, parent, baby, errors } = await party(t, { roles: true })
+    const tvB = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+    const open = async page => {
+      await page.goto(url + '/?tv')
+      const code = page.locator('#code').filter({ hasText: /^\d{6}$/ })
+      await code.waitFor()
+      return code.innerText()
+    }
+    const a = await open(tv), b = await open(tvB)
+    const db = await mf.getD1Database('DB')
+    const room = code => db.prepare('SELECT * FROM games WHERE code=?').bind(code).first()
+    const joined = page => page.locator('#role-picker')
+    const pick = (menu, name) => menu.getByRole('button', { name, exact: true }).tap()
+    const link = url + '/?join=' + a
+
+    await baby.goto(link)
+    await pick(joined(baby), 'Baby')
+    await joined(baby).getByRole('status').filter({ hasText: 'You picked Baby' }).waitFor()
+    await tv.locator('#b').filter({ hasText: 'Picked' }).waitFor()
+    assert.equal((await room(a)).bkey, null)
+    await baby.reload()
+    await joined(baby).getByRole('status').filter({ hasText: 'You picked Baby' }).waitFor()
+
+    await parent.goto(url + '/?join')
+    await parent.getByLabel('Enter the TV code').fill(a)
+    await parent.getByRole('button', { name: 'Join game' }).tap()
+    assert.equal(await joined(parent).getByRole('button', { name: 'Baby · Taken' }).isDisabled(), true)
+    await pick(joined(parent), 'Random · Coin toss')
+    await parent.getByRole('heading', { name: 'You’re Parent' }).waitFor()
+    await baby.getByRole('heading', { name: 'You’re Baby' }).waitFor()
+    const seats = await room(a)
+
+    await db.prepare('UPDATE games SET won=1 WHERE code=?').bind(a).run()
+    const replay = page => page.getByRole('region', { name: 'Choose roles for the next round' })
+    await pick(replay(parent), 'Swap roles')
+    await pick(replay(baby), 'Keep roles')
+    assert.equal((await room(a)).round, 0)
+    await pick(replay(baby), 'Swap roles')
+    await parent.getByRole('heading', { name: 'You’re Baby' }).waitFor()
+    await baby.getByRole('heading', { name: 'You’re Parent' }).waitFor()
+    const swapped = await room(a)
+    assert.deepEqual([swapped.akey, swapped.bkey, swapped.round], [seats.bkey, seats.akey, 1])
+    await baby.reload()
+    await baby.getByRole('heading', { name: 'You’re Parent' }).waitFor()
+
+    const change = parent.getByRole('button', { name: 'Change room', exact: true })
+    const dialog = parent.getByRole('dialog', { name: 'Change room' })
+    async function enterB() {
+      await change.tap()
+      await dialog.getByLabel('Enter the new six-digit TV code').fill(b)
+      await pick(dialog, 'Join room')
+      await dialog.getByRole('heading', { name: 'Choose a role' }).waitFor()
+    }
+    await enterB()
+    assert.equal(parent.url(), link)
+    await pick(dialog, 'Cancel')
+    assert.equal((await room(b)).roles, '[]')
+    await enterB()
+    await pick(dialog, 'Baby')
+    await joined(parent).getByRole('status').filter({ hasText: 'You picked Baby' }).waitFor()
+    assert.equal(parent.url(), url + '/?join=' + b)
+    assert.equal((await room(a)).akey, swapped.akey)
+    await baby.getByRole('heading', { name: 'You’re Parent' }).waitFor()
+    assert.deepEqual(errors, [])
+  }
+)
+
+test('simultaneous role claims, random and replay are atomic across sockets',
+  { timeout: 60000 },
+  async t => {
+    const { url, mf } = await party(t)
+    const db = await mf.getD1Database('DB')
+    async function room() {
+      const { code } = await (await fetch(url + '/rooms?roles', { method: 'POST' })).json()
+      return {
+        code,
+        read: () => db.prepare('SELECT * FROM games WHERE code=?').bind(code).first(),
+        win: () => db.prepare('UPDATE games SET won=1 WHERE code=?').bind(code).run()
+      }
+    }
+    async function phone(code, key = crypto.randomUUID(), legacy = false) {
+      const ws = new WebSocket(url.replace('http', 'ws') + '/ws/' + code)
+      t.after(() => ws.close())
+      await new Promise((resolve, reject) => {
+        ws.addEventListener('open', resolve, { once: true })
+        ws.addEventListener('error', reject, { once: true })
+      })
+      const say = data => new Promise(resolve => {
+        ws.addEventListener('message', e => resolve(JSON.parse(e.data)), { once: true })
+        ws.send(data)
+      })
+      return { key, say, state: await say(legacy ? key : 'choose ' + key) }
+    }
+
+    const explicit = await room()
+    const [one, two] = await Promise.all([phone(explicit.code), phone(explicit.code)])
+    const results = await Promise.all([one.say('pick a'), two.say('pick a')])
+    const winner = results.findIndex(state => state.lobby.selected === 'a')
+    assert.ok(winner === 0 || winner === 1)
+    assert.deepEqual(results[1 - winner].lobby.busy, ['a'])
+    const seats = winner === 0 ? [one, two] : [two, one]
+    assert.equal((await seats[1].say('pick b')).role, 'b')
+    assert.equal((await seats[0].say('sync')).role, 'a')
+    assert.deepEqual([(await explicit.read()).akey, (await explicit.read()).bkey], seats.map(p => p.key))
+    assert.match((await phone(explicit.code)).state.error, /Both phones/)
+
+    const random = await room()
+    const [first, second] = await Promise.all([phone(random.code), phone(random.code)])
+    await Promise.all([first.say('pick random'), second.say('pick random')])
+    const before = await random.read()
+    assert.deepEqual(new Set([before.akey, before.bkey]), new Set([first.key, second.key]))
+    assert.equal((await phone(random.code, first.key)).state.role, before.akey === first.key ? 'a' : 'b')
+
+    for (const [round, choice] of [[0, 'keep'], [1, 'random']]) {
+      await random.win()
+      await Promise.all([first.say(`replay ${round} ${choice}`), second.say(`replay ${round} ${choice}`)])
+      const now = await random.read()
+      assert.equal(now.round, round + 1)
+      assert.equal(now.won, 0)
+      assert.deepEqual(new Set([now.akey, now.bkey]), new Set([first.key, second.key]))
+      if (choice === 'keep') assert.equal(now.akey, before.akey)
+      await first.say(`move ${round} 1 1 0 0`)
+      const stale = await random.read()
+      assert.equal(stale.ap, now.ap)
+      assert.equal(stale.bp, now.bp)
+      const moved = await first.say(`move ${round + 1} 1 0 0 0`)
+      assert.equal(moved.p[moved.role === 'a' ? 0 : 1][3], 1)
+    }
+
+    const mixed = await room()
+    const modern = await phone(mixed.code)
+    assert.equal((await modern.say('pick b')).lobby.selected, 'b')
+    const old = await phone(mixed.code, crypto.randomUUID(), true)
+    assert.equal(old.state.role, 'a')
+    assert.equal((await modern.say('sync')).role, 'b')
+    assert.equal((await mixed.read()).roles, null)
+    assert.equal((await old.say('m 1 0')).p[0][3], 1)
   }
 )

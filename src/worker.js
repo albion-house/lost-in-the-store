@@ -1,4 +1,5 @@
 import html from './index.html'
+import { chooseRole, lobbyForTV, seatOf, voteReplay } from './roles.js'
 import css from './style.css'
 import changelog from './changelog.html'
 import { advance, bodies, coast, raise, reunited, starts } from './showroom/sim.js'
@@ -51,7 +52,8 @@ const added = [
   'flew TEXT',
   // The boxes the room's stored places were last checked against. A room
   // from 0.10.0 or earlier has none, so it is checked once when it next speaks.
-  'geo TEXT'
+  'geo TEXT',
+  'roles TEXT'
 ]
 const placed = (code, round, now) =>
   starts(code, round).map(pose => JSON.stringify([...pose, 0, 0, now]))
@@ -63,7 +65,7 @@ const upgrade = db =>
         added.join(', ') +
         ')'
     )
-    const check = () => db.prepare('SELECT maze, w, round, host, ap, bp, won, broke, flew, geo FROM games').first()
+    const check = () => db.prepare('SELECT maze, w, round, host, ap, bp, won, broke, flew, geo, roles FROM games').first()
     try {
       await check()
     } catch {
@@ -79,7 +81,7 @@ const upgrade = db =>
     ready = null
     throw error
   }))
-async function create(db) {
+async function create(db, roles) {
   await upgrade(db)
   const now = Date.now()
   // Only the TV that opened the room, or a seated phone, may start a round.
@@ -94,9 +96,9 @@ async function create(db) {
     )
     const result = await db
       .prepare(
-        'INSERT OR IGNORE INTO games(code,expires,ap,bp,host,geo) VALUES(?,?,?,?,?,?)'
+        'INSERT OR IGNORE INTO games(code,expires,ap,bp,host,geo,roles) VALUES(?,?,?,?,?,?,?)'
       )
-      .bind(code, now + hour, ...placed(code, 0, now), host, geometry)
+      .bind(code, now + hour, ...placed(code, 0, now), host, geometry, roles ? '[]' : null)
       .run()
     if (result.meta.changes) return Response.json({ code, host })
   }
@@ -109,6 +111,7 @@ function connect(db, code) {
   ws.accept()
   let role,
     key,
+    modern = false,
     queue = Promise.resolve(),
     depth = 0
   const send = data => ws.send(JSON.stringify(data))
@@ -128,45 +131,57 @@ function connect(db, code) {
           .bind(code, now)
           .first()
       let row
-      if (!role) {
-        if (/^tv( [a-f0-9-]{36})?$/.test(data)) {
-          role = 'tv'
-          key = data.slice(3)
+      if (!key && !role && /^tv( [a-f0-9-]{36})?$/.test(data)) {
+        role = 'tv'
+        key = data.slice(3)
+      }
+      if (!key && !role) {
+        const hello = /^(choose )?([a-f0-9-]{36})$/.exec(data)
+        if (hello) {
+          modern = Boolean(hello[1])
+          key = hello[2]
         }
-        else if (/^[a-f0-9-]{36}$/.test(data)) {
-          key = data
+      }
+      const expired = 'Room not found or expired. Check the TV code.'
+      if (!key && !role) return send({ error: expired })
+      if (!role) {
+        const choice = await chooseRole({ db, code, key, data, now, lease, read, legacy: !modern })
+        if (choice.lobby || choice.error) return send(choice)
+        row = choice.row
+        if (!row) return send({ error: expired })
+        role = seatOf(row, key)
+        if (row.roles === null && !role) {
           // Renew the same seat first, including after both leases have expired.
           for (const seat of ['a', 'b']) {
             const other = seat === 'a' ? 'b' : 'a'
-            row = await db
-              .prepare(
-                `UPDATE games SET ${seat}key=?, ${seat}time=?
-              WHERE code=? AND expires>? AND (${seat}key=? OR
+            row = await db.prepare(
+              `UPDATE games SET ${seat}key=?, ${seat}time=?
+              WHERE code=? AND expires>? AND roles IS NULL AND (${seat}key=? OR
               (${seat}time<? AND ${other}key IS NOT ?)) RETURNING *`
-              )
-              .bind(key, now, code, now, key, now - lease, key)
-              .first()
+            ).bind(key, now, code, now, key, now - lease, key).first()
             if (row) {
               role = seat
               break
             }
           }
         }
-      }
-      if (!role) {
-        return send({
-          error: (await read())
-            ? 'Both phones are connected. Try another room.'
-            : 'Room not found or expired. Check the TV code.'
-        })
+        if (!role) return send({ error: 'Both phones are connected. Try another room.' })
       }
       // A page from 0.2.0 or earlier steps by tile. It has to load this release.
       if (/^(up|down|left|right)$/.test(data))
         return send({ error: 'New version. Press Reload.' })
-      const seat = role === 'tv' ? null : role
       row ??= await read()
-      if (!row || (seat && row[seat + 'key'] !== key))
-        return send({ error: 'Room closed. Join again.' })
+      if (!row) return send({ error: 'Room closed. Join again.' })
+      if (row.roles !== null && row.won && role !== 'tv')
+        row = await voteReplay({ db, code, key, data, now, hour, read, placed }) ?? row
+      const seat = role === 'tv' ? null : seatOf(row, key)
+      if (role !== 'tv' && !seat) return send({ error: 'Room closed. Join again.' })
+      if (row.roles !== null && !row.akey)
+        return send({ lobby: { tv: true, selected: lobbyForTV(row, now, lease) } })
+      if (row.roles !== null && modern) {
+        const move = /^move (\d+) (.*)$/.exec(data)
+        data = move?.[1] === String(row.round) ? 'm ' + move[2] : 'sync'
+      }
       // A room an earlier release opened moves into the showroom, seats kept.
       if (!row.ap) {
         await db
@@ -198,7 +213,7 @@ function connect(db, code) {
         row = await read()
         if (!row) return send({ error: 'Room closed. Join again.' })
       }
-      if (data === 'again' && row.won) {
+      if (data === 'again' && row.won && row.roles === null) {
         // Only a finished round resets, so a second press changes nothing.
         // The phones keep their keys, so they keep their roles. A TV that
         // only knows the room code cannot reset it.
@@ -368,6 +383,7 @@ function connect(db, code) {
             .run()
           if (!meta.changes) {
             const fresh = await read()
+            if (fresh && seatOf(fresh, key) && (fresh.round !== round || fresh.won)) return
             if (seat !== 'b' || !fresh || (fresh.flew || '') === (row.flew || ''))
               return send({ error: 'Room closed. Join again.' })
             // The ride began meanwhile. Its own message answers.
@@ -383,7 +399,9 @@ function connect(db, code) {
         row[seat + 'time'] = now
       }
       send({
-        role,
+        role: seat ?? 'tv',
+        roleChoice: row.roles !== null,
+        votes: row.roles !== null && won ? JSON.parse(row.roles) : undefined,
         // x, z, heading now, then the push still held (turn, forward), the
         // seconds it has left, its strafe, the gaze now and the push up or
         // down still held.
@@ -429,7 +447,7 @@ export default {
       url.pathname = url.pathname.slice(8) || '/'
       return classic.fetch(new Request(url, req), { DB })
     }
-    if (url.pathname === '/rooms' && req.method === 'POST') return create(DB)
+    if (url.pathname === '/rooms' && req.method === 'POST') return create(DB, url.searchParams.has('roles'))
     if (
       /^\/ws\/\d{6}$/.test(url.pathname) &&
       req.headers.get('Upgrade') === 'websocket'
