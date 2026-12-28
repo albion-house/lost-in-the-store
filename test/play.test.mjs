@@ -33,15 +33,19 @@ async function party(t, { roles = false } = {}) {
   const scratch = await mkdtemp(base + '/play-')
   process.env.TMPDIR = scratch
   t.after(() => rm(scratch, { recursive: true, force: true }))
-  const mf = new Miniflare({
-    modules: true,
-    scriptPath: 'site/dist/server/index.js',
-    d1Databases: ['DB'],
-    host: '127.0.0.1',
-    compatibilityDate: '2026-06-01'
-  })
-  t.after(() => mf.dispose())
-  const url = (await mf.ready).origin
+  // SITE=https://… plays a new room on a published Site instead.
+  const site = process.env.SITE
+  const mf =
+    !site &&
+    new Miniflare({
+      modules: true,
+      scriptPath: 'site/dist/server/index.js',
+      d1Databases: ['DB'],
+      host: '127.0.0.1',
+      compatibilityDate: '2026-06-01'
+    })
+  if (mf) t.after(() => mf.dispose())
+  const url = site || (await mf.ready).origin
   const browser = await chromium.launch()
   t.after(() => browser.close())
   const tv = await browser.newPage({ viewport: { width: 1440, height: 900 } })

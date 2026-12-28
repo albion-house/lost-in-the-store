@@ -66,6 +66,13 @@ showroom, and play the classic store. To place players the playtest writes the r
 Set PREVIEW=1 to save the TV and a phone under ~/.cache/lost-in-the-store/third-person. No
 hosted access needed.
 
+To check a published Site, play a new room on it. The test opens its own room
+and leaves other rooms alone.
+
+```sh
+SITE=https://example.chatgpt.site node --test --test-name-pattern="TV and two phones" test/play.test.mjs
+```
+
 ## Build and sync
 
 [build.mjs](build.mjs) bundles everything into a single ESM Worker with no
