@@ -108,8 +108,9 @@ export async function voteReplay({ db, code, key, data, now, hour, read, placed 
     votes[seat === 'a' ? 0 : 1] = vote[2]
     if (votes[0] !== votes[1]) {
       const voted = await db.prepare(
-        'UPDATE games SET roles=? WHERE code=? AND expires>? AND round=? AND won=1 AND roles=? RETURNING *'
-      ).bind(JSON.stringify(votes), code, now, row.round, row.roles).first()
+        `UPDATE games SET roles=? WHERE code=? AND expires>? AND round=? AND won=1
+         AND roles=? AND akey=? AND bkey=? RETURNING *`
+      ).bind(JSON.stringify(votes), code, now, row.round, row.roles, row.akey, row.bkey).first()
       if (voted) return voted
       continue
     }
@@ -117,10 +118,11 @@ export async function voteReplay({ db, code, key, data, now, hour, read, placed 
     const next = await db.prepare(
       `UPDATE games SET roles='[]', akey=?, bkey=?, atime=?, btime=?, ap=?, bp=?, won=0,
         broke=NULL, flew=NULL, round=round+1, expires=?
-        WHERE code=? AND expires>? AND round=? AND won=1 AND roles=? RETURNING *`
+        WHERE code=? AND expires>? AND round=? AND won=1
+        AND roles=? AND akey=? AND bkey=? RETURNING *`
     ).bind(
       swap ? row.bkey : row.akey, swap ? row.akey : row.bkey, now, now,
-      ...placed(code, row.round + 1, now), now + hour, code, now, row.round, row.roles
+      ...placed(code, row.round + 1, now), now + hour, code, now, row.round, row.roles, row.akey, row.bkey
     ).first()
     if (next) return next
   }

@@ -14,6 +14,7 @@ import { busy, flight, landing, rearm, ride, sprung, traps, windup } from '../sr
 import { bill, breakables, bumped, clumsy } from '../src/showroom/breakables.js'
 import { nickname, version } from '../src/version.js'
 import { aim, dead } from '../src/stick.js'
+import { voteReplay } from '../src/roles.js'
 
 const label = version + ' · ' + nickname
 const base = homedir() + '/.cache/lost-in-the-store/third-person'
@@ -1989,5 +1990,56 @@ test('simultaneous role claims, random and replay are atomic across sockets',
     assert.equal((await modern.say('sync')).role, 'b')
     assert.equal((await mixed.read()).roles, null)
     assert.equal((await old.say('m 1 0')).p[0][3], 1)
+  }
+)
+
+test('a replay vote compares both seat keys even when a replacement leaves identical votes',
+  { timeout: 30000 },
+  async t => {
+    const { url, mf } = await party(t)
+    const db = await mf.getD1Database('DB')
+    const { code } = await (await fetch(url + '/rooms?roles', { method: 'POST' })).json()
+    const read = () => db.prepare('SELECT * FROM games WHERE code=?').bind(code).first()
+    const now = Date.now()
+    const hour = 3600000
+    const [parent, baby, replacement] = Array.from({ length: 3 }, () => crypto.randomUUID())
+    const place = JSON.stringify([1, 1, 0, 0, 0, now])
+    const ready = (count, roles) => db.prepare(
+      'UPDATE games SET akey=?, bkey=?, roles=?, round=?, won=1 WHERE code=?'
+    ).bind(parent, baby, roles, count, code).run()
+
+    // Use real D1 writes, with a replacement injected just before the first
+    // compare-and-set. This makes both races deterministic.
+    function replacing(seat, roles) {
+      let once = true
+      return { prepare(sql) {
+        return { bind(...args) {
+          return { async first() {
+            if (once) {
+              once = false
+              await db.prepare(`UPDATE games SET ${seat}key=?, roles=? WHERE code=?`)
+                .bind(replacement, roles, code).run()
+            }
+            return db.prepare(sql).bind(...args).first()
+          } }
+        } }
+      } }
+    }
+    const replay = (shim, round) => voteReplay({
+      db: shim, code, key: parent, data: `replay ${round} swap`, now, hour, read,
+      placed: () => [place, place]
+    })
+
+    await ready(0, '[]')
+    await replay(replacing('a', '[]'), 0)
+    let row = await read()
+    assert.deepEqual([row.akey, row.bkey, row.roles, row.round, row.won], [replacement, baby, '[]', 0, 1])
+
+    await ready(1, '[null,"swap"]')
+    // The new Baby has independently voted for Swap. The retry may apply
+    // both current votes, but must never bring back the departing Baby.
+    await replay(replacing('b', '[null,"swap"]'), 1)
+    row = await read()
+    assert.deepEqual([row.akey, row.bkey, row.roles, row.round, row.won], [replacement, parent, '[]', 2, 0])
   }
 )
