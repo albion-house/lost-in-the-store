@@ -607,3 +607,45 @@ body.tv #damage {
   font-size: clamp(1.1rem, 3.2vh, 2.6rem);
   border: 0.3vh solid #e6b8a0;
 }
+
+
+.role-picker {
+  max-width: 22rem;
+  margin: 1rem auto;
+}
+.role-picker button,
+#replay-roles button {
+  margin-top: 0.65em;
+  touch-action: manipulation;
+}
+.role-picker button[data-pick="a"] {
+  background: var(--clay);
+}
+.role-picker button[data-pick="b"] {
+  background: var(--moss);
+}
+.role-picker button:disabled {
+  opacity: 0.55;
+}
+#replay-message {
+  margin: 0.65em 0 0;
+  font-size: 0.9rem;
+}
+#replay-roles button {
+  font-size: 1rem;
+  background: var(--forest);
+  color: #f7f0e4;
+}
+#role-reveal {
+  position: fixed;
+  z-index: 2;
+  inset: auto 0 3.25rem;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  margin: auto;
+  padding: 0.4em 0.8em;
+  border-radius: 1.2rem;
+  color: var(--ink);
+  background: var(--gold);
+  pointer-events: none;
+}
