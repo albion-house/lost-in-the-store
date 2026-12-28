@@ -24,7 +24,11 @@ on any screen for new starting places. Both phones stay paired and keep their
 roles. **Fullscreen** fills the TV. **Classic store** on the TV opens the tile
 store from 0.2.0 at /classic.
 
-Every screen shows the version, such as 0.11.0 · Peekaboo, linked to the
+On a joined showroom phone, tap **Change room**, enter the other TV’s
+six-digit code, and tap **Join room**. The phone stays connected to its
+current room until the new room accepts it. **Cancel** returns to the game.
+
+Every screen shows the version, such as 0.12.0 · Next Room, linked to the
 [changelog](src/changelog.html) the Site serves at /changelog.
 [version.js](src/version.js) names the release.
 

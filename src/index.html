@@ -21,7 +21,7 @@
   <div id="switch"><a href="/?join">Join by code</a><a href="/classic/?tv">Classic store</a></div>
 </main>
 <main id="phone" hidden>
-  <form><label for="room">Enter the TV code</label>
+  <form id="join"><label for="room">Enter the TV code</label>
   <input inputmode="numeric" autocomplete="off" id="room" required pattern="[0-9]{6}" maxlength="6" placeholder="000000">
   <button>Join game</button><a href="/?tv">Use as TV</a></form>
   <div id="controls" hidden>
@@ -38,11 +38,23 @@
     </div>
   </div>
 </main>
+<dialog id="change-room" aria-labelledby="change-title">
+  <form>
+    <h2 id="change-title">Change room</h2>
+    <label for="new-room">Enter the new six-digit TV code</label>
+    <input id="new-room" inputmode="numeric" autocomplete="off" required pattern="[0-9]{6}" maxlength="6" autofocus>
+    <p id="change-status" role="status"></p>
+    <button id="join-new">Join room</button>
+    <button id="cancel-change" type="button">Cancel</button>
+  </form>
+</dialog>
 <div id="damage" hidden>Damage <b id="bill">$0</b><span id="fell" role="status"></span></div>
 <div id="status" role="status"></div>
 <div id="win" hidden><div>♥<h2>Found each other!</h2>Big hugs all around! <span id="tab"></span>
-  <button id="again">Play again</button></div></div>
+  <button id="again">Play again</button>
+  <button data-change-room hidden>Change room</button></div></div>
 <footer>
+  <button id="change-playing" data-change-room hidden>Change room</button>
   <button id="reload">Reload</button>
   <button id="full" hidden>Fullscreen</button>
   <a id="version" href="/changelog#{{version}}">{{label}}</a>

@@ -236,6 +236,38 @@ input {
 form a {
   margin-top: 3rem;
 }
+#change-room {
+  width: min(24rem, calc(100vw - 2rem));
+  padding: 1.25rem;
+  border: 0;
+  border-radius: 1.2rem;
+  background: var(--gold);
+  color: var(--ink);
+}
+#change-room::backdrop {
+  background: #1a1512c9;
+}
+#change-room form {
+  margin: 0 auto;
+  font-size: 1rem;
+}
+#change-room h2 {
+  margin-top: 0;
+}
+#change-room button {
+  touch-action: manipulation;
+}
+#join-new {
+  background: var(--forest);
+  color: #f7f0e4;
+}
+#cancel-change, #win [data-change-room] {
+  width: auto;
+  margin: 0.75em auto 0;
+  box-shadow: none;
+  text-decoration: underline;
+  touch-action: manipulation;
+}
 #stick,
 #look {
   --x: 0;
@@ -364,6 +396,16 @@ footer a {
   margin-left: auto;
   white-space: nowrap;
   text-decoration: none;
+}
+@media (max-width: 360px) {
+  footer {
+    gap: 0.35rem;
+    padding-inline: 0.45rem;
+  }
+  footer button,
+  footer a {
+    padding-inline: 0.55rem;
+  }
 }
 #again {
   margin-top: 1em;
