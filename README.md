@@ -66,6 +66,25 @@ showroom, and play the classic store. To place players the playtest writes the r
 Set PREVIEW=1 to save the TV and a phone under ~/.cache/lost-in-the-store/third-person. No
 hosted access needed.
 
+## Secret scanning
+
+[Secretlint](https://github.com/secretlint/secretlint) looks for credentials
+such as API keys, tokens and private keys in three places.
+
+- **Before a commit and a push.** [lefthook.yml](lefthook.yml) runs the
+  maintainer's `mise run secrets:scan` task on the staged files, on the commit
+  message, and on every tracked file before a push. Run `lefthook install`
+  once per clone; worktrees share the clone's hooks. Where that task is not
+  installed, the hooks skip the scan.
+- **In CI.** [secret-scan.yml](.github/workflows/secret-scan.yml) runs
+  `npm run scan:secrets` over every tracked file on each pull request and each
+  push to main, with the rules in [.secretlintrc.json](.secretlintrc.json).
+- **By hand.** `npm ci`, then `npm run scan:secrets`.
+
+When a finding is a made-up value, such as a test fixture, list its file in
+[.secretlintignore](.secretlintignore) with the reason. A real secret is
+rotated where it was made; removing it in a later commit leaves it in history.
+
 ## Build and sync
 
 [build.mjs](build.mjs) bundles everything into a single ESM Worker with no

@@ -1,0 +1,29 @@
+# Secret scanning before each commit and push; CI runs `npm run scan:secrets`.
+#
+# identity-guard runs the maintainer's own `secrets:scan` mise task: Secretlint
+# with its recommended credential rules, plus a personal identifier list kept
+# outside this repository. Where that task is not installed, the guard is
+# skipped and the CI scan still runs.
+pre-commit:
+  commands:
+    identity-guard:
+      run: mise run secrets:scan {staged_files}
+      skip:
+        - run: "! mise tasks info secrets:scan >/dev/null 2>&1"
+
+commit-msg:
+  commands:
+    identity-guard:
+      run: mise run secrets:scan {1}
+      skip:
+        - run: "! mise tasks info secrets:scan >/dev/null 2>&1"
+
+# Every tracked file, since a push can carry commits made with hooks off.
+# Tracked files are named one by one because a worktree's `.git` pointer file
+# holds an absolute home path, which the identifier list refuses.
+pre-push:
+  commands:
+    identity-guard:
+      run: git ls-files -z | xargs -0 mise run secrets:scan
+      skip:
+        - run: "! mise tasks info secrets:scan >/dev/null 2>&1"
