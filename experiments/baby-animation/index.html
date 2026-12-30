@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Baby animation study</title>
+<meta name="claude:search" content="A 3D animation study of a crawling baby in a diaper for the family game Find the Baby. The baby wanders a lit play rug on its own, and buttons play each move: crawl, sit and look around, stand up and plop, reach up for a hug, clap and giggle, a startled scoot and a gleeful escape crawl. Camera buttons switch between an orbit view, a parent's eye-height view, a floor-level view and a view from five metres.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Figtree:wght@500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* layout: full-bleed 3D stage, title top left, one control dock along the bottom */
+    --paper: #f4ece1;
+    --ink: #3a2b25;
+    --ink-soft: #7b6a61;
+    --card: rgba(255, 251, 245, 0.86);
+    --accent: #e4572e;
+    --accent-ink: #fffaf3;
+    --line: rgba(58, 43, 37, 0.14);
+    --display: "Fredoka", "Trebuchet MS", sans-serif;
+    --body: "Figtree", "Segoe UI", system-ui, sans-serif;
+    color-scheme: light;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--paper); color: var(--ink); font-family: var(--body); overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  header { position: fixed; top: 16px; left: 20px; right: 20px; pointer-events: none; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  h1 { font-family: var(--display); font-weight: 600; font-size: 22px; margin: 0; letter-spacing: 0.01em; }
+  #now { font-family: var(--display); font-weight: 500; font-size: 17px; background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 6px 16px; backdrop-filter: blur(8px); }
+  #now b { color: var(--accent); font-weight: 600; }
+  .dock { position: fixed; left: 16px; right: 16px; bottom: 16px; display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: center; background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 10px 14px; backdrop-filter: blur(10px); }
+  .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; }
+  .row > span { font-size: 12px; font-weight: 600; color: var(--ink-soft); text-transform: uppercase; letter-spacing: 0.08em; margin-right: 4px; }
+  button { font: 600 14px var(--body); color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; cursor: pointer; }
+  button:hover { border-color: var(--accent); }
+  button:focus-visible, input:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  label { font: 600 14px var(--body); display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  input[type="checkbox"] { accent-color: var(--accent); width: 16px; height: 16px; }
+  .still header, .still .dock { display: none; }
+  #err { position: fixed; top: 60px; left: 20px; right: 20px; color: #a11; font-weight: 600; white-space: pre-wrap; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<canvas id="stage"></canvas>
+<header>
+  <h1>Baby animation study</h1>
+  <div id="now">Now: <b id="nowName">Crawling</b></div>
+</header>
+<div id="err"></div>
+<div class="dock">
+  <div class="row" id="clips"><span>Play</span>
+    <button data-clip="crawl">Crawl</button>
+    <button data-clip="sit">Sit and look</button>
+    <button data-clip="stand">Stand and plop</button>
+    <button data-clip="hug">Reach for a hug</button>
+    <button data-clip="giggle">Clap and giggle</button>
+    <button data-clip="startle">Startled scoot</button>
+    <button data-clip="escape">Gleeful escape</button>
+  </div>
+  <div class="row"><label for="wander"><input type="checkbox" id="wander" checked> Wander on its own</label></div>
+  <div class="row" id="views"><span>View</span>
+    <button data-view="orbit" aria-pressed="true">Orbit</button>
+    <button data-view="parent">Parent's eyes</button>
+    <button data-view="floor">Floor level</button>
+    <button data-view="far">From 5 m</button>
+  </div>
+  <div class="row"><button id="chase" title="Hold this button or the space bar">Hold to chase</button></div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createBaby } from './baby.js';
+
+addEventListener('error', (e) => { document.getElementById('err').textContent = 'The 3D view failed to start: ' + e.message; });
+
+const canvas = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.82;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.VSMShadowMap;
+
+const scene = new THREE.Scene();
+const BG = new THREE.Color(0xe7d6c2);
+scene.background = BG;
+scene.fog = new THREE.Fog(BG, 9, 22);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.62;
+
+// warm key, cool rim, soft fill
+const key = new THREE.DirectionalLight(0xffe6c6, 2.6);
+key.position.set(3.2, 5.5, 2.6);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 0.5, far: 14 });
+key.shadow.radius = 5;
+key.shadow.blurSamples = 16;
+key.shadow.bias = -0.0003;
+key.shadow.normalBias = 0.02;
+scene.add(key);
+const rim = new THREE.DirectionalLight(0xbfd8ff, 1.1);
+rim.position.set(-3, 2.6, -3.5);
+scene.add(rim);
+scene.add(new THREE.HemisphereLight(0xfff1e2, 0xf0b79a, 0.7));
+
+// floor: warm wood planks and a round play rug, both painted on canvas
+function canvasTex(size, draw, repeat) {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  draw(c.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); }
+  return t;
+}
+const wood = canvasTex(1024, (g, s) => {
+  g.fillStyle = '#b98558';
+  g.fillRect(0, 0, s, s);
+  const rows = 8, h = s / rows;
+  for (let r = 0; r < rows; r++) {
+    let x = -Math.random() * 300;
+    while (x < s) {
+      const w = 260 + Math.random() * 260;
+      const l = 46 + Math.random() * 8, hue = 28 + Math.random() * 6;
+      g.fillStyle = `hsl(${hue} 34% ${l + 4}%)`;
+      g.fillRect(x, r * h, w, h);
+      for (let i = 0; i < 26; i++) {
+        g.strokeStyle = `hsla(${hue} 40% ${l - 8 - Math.random() * 8}% / ${0.12 + Math.random() * 0.14})`;
+        g.lineWidth = 1 + Math.random() * 1.5;
+        const y = r * h + Math.random() * h;
+        g.beginPath();
+        g.moveTo(x, y);
+        g.bezierCurveTo(x + w * 0.3, y + (Math.random() - 0.5) * 8, x + w * 0.7, y + (Math.random() - 0.5) * 8, x + w, y + (Math.random() - 0.5) * 5);
+        g.stroke();
+      }
+      g.fillStyle = 'rgba(70,40,20,0.35)';
+      g.fillRect(x + w - 2, r * h, 2, h);
+      x += w;
+    }
+    g.fillStyle = 'rgba(70,40,20,0.35)';
+    g.fillRect(0, r * h, s, 2);
+  }
+}, 14);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 64), new THREE.MeshStandardMaterial({ map: wood, roughness: 0.62, metalness: 0 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+const RUG_R = 2.6;
+const rugTex = canvasTex(1024, (g, s) => {
+  const c = s / 2;
+  const rings = [['#efe4d0', 1], ['#3f8f84', 0.94], ['#efe4d0', 0.8], ['#e9b949', 0.76], ['#3f8f84', 0.7], ['#56a79b', 0.42], ['#efe4d0', 0.36], ['#e98a6b', 0.3], ['#3f8f84', 0.24]];
+  for (const [col, r] of rings) { g.fillStyle = col; g.beginPath(); g.arc(c, c, c * r, 0, 7); g.fill(); }
+  const img = g.getImageData(0, 0, s, s);          // woven speckle
+  for (let i = 0; i < img.data.length; i += 4) {
+    const n = (Math.random() - 0.5) * 22;
+    img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n;
+  }
+  g.putImageData(img, 0, 0);
+});
+const rug = new THREE.Mesh(new THREE.CylinderGeometry(RUG_R, RUG_R + 0.01, 0.014, 96),
+  [new THREE.MeshStandardMaterial({ color: 0xf6efe2, roughness: 1 }), new THREE.MeshStandardMaterial({ map: rugTex, roughness: 1 }), new THREE.MeshStandardMaterial({ color: 0xf6efe2 })]);
+rug.position.y = 0.007;
+rug.receiveShadow = true;
+scene.add(rug);
+
+// toys for scale: a ball and a ring stacker
+function toy(mesh, x, y, z) { mesh.position.set(x, y, z); mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh); return mesh; }
+toy(new THREE.Mesh(new THREE.SphereGeometry(0.11, 40, 28), new THREE.MeshPhysicalMaterial({ color: 0xe4572e, roughness: 0.35, clearcoat: 0.6 })), -1.9, 0.124, -1.3);
+const ringCols = [0x4f9d8e, 0xf2c14e, 0xf4a58a, 0x7fb7d9];
+ringCols.forEach((c, i) => {
+  const r = new THREE.Mesh(new THREE.TorusGeometry(0.085 - i * 0.014, 0.03 - i * 0.003, 20, 40), new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.4, clearcoat: 0.4 }));
+  r.rotation.x = Math.PI / 2;
+  toy(r, 1.95, 0.045 + i * 0.052, -1.5);
+});
+toy(new THREE.Mesh(new THREE.CapsuleGeometry(0.018, 0.22, 8, 16), new THREE.MeshStandardMaterial({ color: 0xf6efe2, roughness: 0.5 })), 1.95, 0.14, -1.5);
+
+// baby
+const lift = new THREE.Group();
+lift.position.y = 0.014;                             // on top of the rug
+scene.add(lift);
+const nowName = document.getElementById('nowName');
+const baby = createBaby(THREE, {
+  bounds: { center: new THREE.Vector3(0, 0, 0), radius: RUG_R - 0.45 },
+  onState: (name, label) => { nowName.textContent = label; },
+});
+lift.add(baby.group);
+window.baby = baby;
+
+// cameras
+const camera = new THREE.PerspectiveCamera(38, 1, 0.05, 80);
+camera.position.set(1.0, 0.62, 1.55);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+controls.target.set(0, 0.22, 0);
+controls.minDistance = 0.6;
+controls.maxDistance = 9;
+controls.maxPolarAngle = Math.PI / 2 - 0.03;
+let view = 'orbit';
+const eye = new THREE.Vector3(0, 1.6, 2.2);          // the parent, or the floor camera
+const aimAt = new THREE.Vector3(0, 0.2, 0);
+const tmp = new THREE.Vector3();
+function setView(v) {
+  view = v;
+  controls.enabled = v === 'orbit';
+  camera.fov = v === 'orbit' ? 38 : v === 'parent' ? 62 : v === 'floor' ? 48 : 40;
+  camera.updateProjectionMatrix();
+  const b = baby.group.position;
+  if (v === 'orbit') { camera.position.set(b.x + 1.0, 0.62, b.z + 1.55); controls.target.set(b.x, 0.22, b.z); }
+  if (v === 'parent') eye.set(b.x + 0.6, 1.6, b.z + 1.5);
+  if (v === 'floor') eye.set(b.x + 0.5, 0.13, b.z + 1.5);
+  if (v === 'far') { camera.position.set(0, 1.25, 5); camera.lookAt(0, 0.25, 0); }
+  for (const btn of document.querySelectorAll('#views button')) btn.setAttribute('aria-pressed', String(btn.dataset.view === v));
+}
+window.setView = setView;
+baby.setViewer(camera.position);
+function follow(dt) {
+  const b = baby.group.position;
+  if (view === 'orbit') {
+    tmp.set(b.x, 0.22, b.z).sub(controls.target).multiplyScalar(1 - Math.exp(-dt * 3));
+    controls.target.add(tmp);
+    camera.position.add(tmp);
+    controls.update();
+    return;
+  }
+  if (view === 'far' || view === 'still') return;
+  // trail the baby like a parent walking after it: close the gap when it grows, hold back when near
+  const near = chasing ? 0 : view === 'parent' ? 1.25 : 1.2, far = view === 'parent' ? 2.1 : 1.9;
+  tmp.set(b.x - eye.x, 0, b.z - eye.z);
+  const d = tmp.length();
+  tmp.divideScalar(d || 1);
+  if (d > far) eye.addScaledVector(tmp, Math.min(d - far, 1.5 * dt));
+  if (d < near) eye.addScaledVector(tmp, -Math.min(near - d, 0.9 * dt));
+  const bob = view === 'parent' ? 0.012 * Math.sin(performance.now() / 260) : 0;
+  camera.position.set(eye.x, eye.y + bob, eye.z);
+  aimAt.lerp(tmp.set(b.x, view === 'parent' ? 0.2 : 0.2, b.z), 1 - Math.exp(-dt * 5));
+  camera.lookAt(aimAt);
+}
+
+// chase: hold the button or the space bar to walk toward the baby as the parent
+const chaseBtn = document.getElementById('chase');
+let chasing = false, escapes = 0, cool = 0, caught = 0;
+function setChasing(on) {
+  if (on && view !== 'parent') setView('parent');
+  chasing = on;
+  baby.setChased(on);
+  chaseBtn.setAttribute('aria-pressed', String(on));
+}
+chaseBtn.addEventListener('pointerdown', () => setChasing(true));
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) chaseBtn.addEventListener(ev, () => setChasing(false));
+addEventListener('keydown', (e) => { if (e.code === 'Space' && !e.repeat) { e.preventDefault(); setChasing(true); } });
+addEventListener('keyup', (e) => { if (e.code === 'Space') setChasing(false); });
+function chase(dt) {
+  cool -= dt;
+  caught -= dt;
+  if (!chasing) { if (cool < -6) escapes = 0; return; }
+  const b = baby.group.position;
+  tmp.set(b.x - eye.x, 0, b.z - eye.z);
+  const d = tmp.length();
+  if (d > 0.5) eye.addScaledVector(tmp.divideScalar(d), 1.25 * dt);
+  const st = baby.state;
+  const busy = st === 'startle' || st === 'scoot' || st === 'escape';
+  if (busy || cool > 0) return;
+  if (d < 0.62 && escapes >= 3) {                    // caught: the baby gives in and gets its hug
+    baby.play('giggle');
+    escapes = 0;
+    cool = 5;
+    caught = 3;
+    nowName.textContent = 'Caught! Giggles';
+  } else if (d < 1.0 && escapes < 3) {
+    escapes++;
+    baby.play(escapes === 2 ? 'escape' : 'startle');
+    cool = 1.2;
+  } else if (d < 1.5 && escapes >= 3 && st !== 'hug') {
+    baby.play('hug');
+  }
+}
+
+// controls
+for (const btn of document.querySelectorAll('#clips button')) btn.addEventListener('click', () => baby.play(btn.dataset.clip));
+for (const btn of document.querySelectorAll('#views button')) btn.addEventListener('click', () => setView(btn.dataset.view));
+const wanderBox = document.getElementById('wander');
+wanderBox.addEventListener('change', () => baby.setWander(wanderBox.checked));
+
+function resize() {
+  const w = innerWidth, h = innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize);
+resize();
+
+const clock = new THREE.Clock();
+window.timeScale = 1;
+
+// still frames for review, local only: ?clip=hug&t=1.7&cam=front|side|back|top|far&dist=1.4
+const qs = new URLSearchParams(location.search);
+if (qs.get('clip')) {
+  document.body.classList.add('still');
+  baby.setWander(false);
+  baby.lookTarget.set(0.4, 1.0, 2.2);
+  baby.update(1 / 60);
+  baby.play(qs.get('clip'));
+  const steps = Math.round(parseFloat(qs.get('t') || '1') * 60);
+  for (let i = 0; i < steps; i++) baby.update(1 / 60);
+  window.timeScale = 0;
+  const b = baby.group.position, yaw = baby.group.rotation.y;
+  const cam = qs.get('cam') || 'front', dist = parseFloat(qs.get('dist') || '1.45');
+  const ang = yaw + { front: 0.3, side: 1.45, back: 2.7, top: 0.2, far: 0.3 }[cam];
+  const h = cam === 'top' ? 1.6 : cam === 'far' ? 1.25 : 0.42;
+  const d = cam === 'far' ? 5 : dist;
+  camera.position.set(b.x + Math.sin(ang) * d, h, b.z + Math.cos(ang) * d);
+  controls.target.set(b.x, 0.3, b.z);
+  controls.update();
+  view = 'still';
+}
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.05) * window.timeScale;
+  camera.getWorldPosition(baby.lookTarget);
+  baby.update(dt);
+  chase(dt);
+  follow(dt);
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
