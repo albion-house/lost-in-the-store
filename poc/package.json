@@ -1,0 +1,13 @@
+{
+  "name": "lost-in-the-store-poc",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node scripts/serve.mjs",
+    "fetch": "node scripts/fetch-assets.mjs",
+    "shots": "node scripts/shots.mjs"
+  },
+  "devDependencies": {
+    "@gltf-transform/cli": "4.1.1"
+  }
+}

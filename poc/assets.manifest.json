@@ -1,0 +1,149 @@
+{
+  "source": "https://polyhaven.com",
+  "license": "CC0 1.0",
+  "models": [
+    "sofa_02",
+    "mid_century_lounge_chair",
+    "modern_arm_chair_01",
+    "steel_frame_shelves_03",
+    "round_wooden_table_01",
+    "modern_wooden_cabinet",
+    "drawer_cabinet",
+    "pachira_aquatica_01",
+    "ArmChair_01",
+    "GreenChair_01",
+    "Ottoman_01",
+    "modern_coffee_table_02",
+    "coffee_table_round_01",
+    "side_table_01",
+    "side_table_tall_01",
+    "dining_chair_02",
+    "wooden_display_shelves_01",
+    "potted_plant_01",
+    "potted_plant_02",
+    "calathea_orbifolia_01",
+    "anthurium_botany_01",
+    "throw_pillows_01",
+    "hanging_picture_frame_01",
+    "hanging_picture_frame_02",
+    "fancy_picture_frame_01",
+    "modern_ceiling_lamp_01",
+    "hanging_industrial_lamp",
+    "ceiling_fan",
+    "painted_wooden_cabinet",
+    "book_encyclopedia_set_01",
+    "wicker_basket_01",
+    "wicker_basket_02",
+    "tea_set_01",
+    "desk_lamp_arm_01",
+    "marble_bust_01",
+    "rubber_duck_toy",
+    "wall_clock",
+    "ceramic_vase_01",
+    "ceramic_vase_02",
+    "ceramic_vase_03",
+    "ceramic_vase_04",
+    "potted_plant_04",
+    "wooden_bowl_01",
+    "brass_vase_03",
+    "planter_pot_clay",
+    "standing_picture_frame_01",
+    "standing_picture_frame_02",
+    "carved_wooden_elephant"
+  ],
+  "hdris": [
+    "photo_studio_loft_hall"
+  ],
+  "textures": {
+    "laminate_floor_02": [
+      "diff",
+      "nor",
+      "arm"
+    ],
+    "herringbone_parquet": [
+      "diff",
+      "nor",
+      "arm"
+    ],
+    "oak_veneer_01": [
+      "diff",
+      "arm"
+    ],
+    "white_plaster_02": [
+      "nor"
+    ],
+    "wool_boucle": [
+      "diff",
+      "nor"
+    ],
+    "fabric_pattern_07": [
+      "diff",
+      "nor"
+    ]
+  },
+  "khronos": {
+    "source": "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/6927e3f720516e33929f0361d564a2c075f4b3d2",
+    "models": {
+      "SheenChair": {
+        "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/SheenChair/glTF-Binary/SheenChair.glb",
+        "license": "CC0 1.0"
+      },
+      "GlamVelvetSofa": {
+        "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/6927e3f720516e33929f0361d564a2c075f4b3d2/Models/GlamVelvetSofa/glTF-Binary/GlamVelvetSofa.glb",
+        "license": "CC BY 4.0, (c) 2021 Wayfair, LLC"
+      }
+    }
+  },
+  "textureSize": {
+    "sofa_02": 1024,
+    "mid_century_lounge_chair": 1024,
+    "modern_arm_chair_01": 1024,
+    "steel_frame_shelves_03": 1024,
+    "round_wooden_table_01": 1024,
+    "modern_wooden_cabinet": 1024,
+    "drawer_cabinet": 1024,
+    "pachira_aquatica_01": 1024,
+    "ArmChair_01": 512,
+    "GreenChair_01": 512,
+    "Ottoman_01": 512,
+    "modern_coffee_table_02": 512,
+    "coffee_table_round_01": 512,
+    "side_table_01": 512,
+    "side_table_tall_01": 512,
+    "dining_chair_02": 512,
+    "wooden_display_shelves_01": 512,
+    "potted_plant_01": 512,
+    "potted_plant_02": 512,
+    "calathea_orbifolia_01": 512,
+    "anthurium_botany_01": 512,
+    "throw_pillows_01": 512,
+    "hanging_picture_frame_01": 512,
+    "hanging_picture_frame_02": 512,
+    "fancy_picture_frame_01": 512,
+    "modern_ceiling_lamp_01": 512,
+    "hanging_industrial_lamp": 512,
+    "ceiling_fan": 512,
+    "painted_wooden_cabinet": 512,
+    "book_encyclopedia_set_01": 512,
+    "wicker_basket_01": 512,
+    "wicker_basket_02": 512,
+    "tea_set_01": 512,
+    "desk_lamp_arm_01": 512,
+    "marble_bust_01": 512,
+    "rubber_duck_toy": 512,
+    "wall_clock": 512,
+    "ceramic_vase_01": 256,
+    "ceramic_vase_02": 256,
+    "ceramic_vase_03": 256,
+    "ceramic_vase_04": 256,
+    "potted_plant_04": 256,
+    "wooden_bowl_01": 256,
+    "brass_vase_03": 256,
+    "planter_pot_clay": 256,
+    "standing_picture_frame_01": 256,
+    "standing_picture_frame_02": 256,
+    "carved_wooden_elephant": 256,
+    "SheenChair": 1024,
+    "GlamVelvetSofa": 1024
+  }
+}
