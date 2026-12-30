@@ -18,7 +18,7 @@ const scene = await bundle('src/showroom/scene.js',{format:'esm'})
 const classic = await bundle('src/classic/client.js')
 await build({
   entryPoints:['src/worker.js'], outfile:'site/dist/server/index.js',
-  format:'esm', bundle:true, loader:{'.html':'text','.css':'text'}, plugins:[kit],
+  format:'esm', bundle:true, loader:{'.html':'text','.css':'text','.png':'binary'}, plugins:[kit],
   define:{CLIENT:JSON.stringify(client),SCENE:JSON.stringify(scene),CLASSIC:JSON.stringify(classic)}
 })
 await mkdir(out+'/.openai',{recursive:true})
