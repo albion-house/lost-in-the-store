@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find the Baby look board</title>
+<meta name="claude:search" content="A visual board of the games, places and research behind a cute co-op game about finding a wandering baby in a giant shopping mall. Each card shows official store art or a titled link, the year, whether it is 2D or 3D, and one idea worth borrowing. Grouped like a prior-art survey, with a closing section of free 3D asset packs to judge style. Also called a mood board, inspiration gallery or reference wall.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Nunito:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#141022);--ink:light-dark(#1d1530,#f4f0ff);--soft:light-dark(#5b5270,#b9b0d0);--card:light-dark(#fff,#1e1832);--line:light-dark(#ece6f5,#2e2747);--coral:#ff5f6d;--mint:light-dark(#c9f5e3,#1f4a3d);--sky:light-dark(#d9ecff,#1d3550);--sun:#ffd24d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Nunito,system-ui,sans-serif;overflow-x:clip}
+a{color:inherit}
+img{max-width:100%;display:block}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+header.band{background:var(--coral);color:#fff;padding-block:clamp(20px,3vw,40px)}
+h1{font:800 clamp(32px,5vw,52px)/1.05 "Baloo 2",system-ui,sans-serif;margin:0 0 8px}
+header p{margin:0;max-width:68ch;font-size:17px}
+header p+p{margin-top:8px;font-size:15px;opacity:.95}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .scroll{display:flex;gap:8px;padding:10px max(5vw,16px);max-width:1240px;margin:0 auto}
+nav a{flex:none;text-decoration:none;font-weight:800;font-size:14px;padding:10px 14px;border-radius:999px;background:var(--sky);min-height:44px;display:flex;align-items:center}
+nav a:focus-visible,a:focus-visible{outline:3px solid var(--coral);outline-offset:2px}
+.scroll{overflow-x:auto}
+section h2{font:800 clamp(26px,3.4vw,38px)/1.05 "Baloo 2",system-ui,sans-serif;margin:0 0 6px}
+section>.wrap>p{margin:0 0 20px;color:var(--soft);max-width:70ch}
+section:nth-of-type(even){background:light-dark(#fbf8ff,#181329)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:20px}
+article{background:var(--card);border:1px solid var(--line);border-radius:18px;overflow:hidden;display:flex;flex-direction:column}
+.pics{display:grid;grid-template-columns:2fr 1fr;grid-template-rows:1fr 1fr;gap:3px;aspect-ratio:16/8;background:var(--line)}
+.pics img{width:100%;height:100%;object-fit:cover}
+.pics img:first-child{grid-row:1/3}
+.pics.one{grid-template-columns:1fr;grid-template-rows:1fr}
+.pics.one img:first-child{grid-row:auto}
+.pics.fit img{object-fit:contain;background:light-dark(#f3f0f8,#241d3a)}
+.ph{aspect-ratio:16/8;display:grid;place-items:center;text-align:center;padding:18px;background:var(--mint);font:800 clamp(22px,2.6vw,30px)/1.1 "Baloo 2",system-ui,sans-serif}
+.ph small{display:block;font:600 14px/1.4 Nunito,system-ui,sans-serif;color:var(--soft);margin-top:6px}
+.body{padding:14px 16px 16px;display:flex;flex-direction:column;gap:8px;flex:1}
+h3{font:800 21px/1.15 "Baloo 2",system-ui,sans-serif;margin:0}
+.tags{display:flex;flex-wrap:wrap;gap:6px;font-size:13px;font-weight:800}
+.tags span{padding:3px 9px;border-radius:999px;background:var(--sky)}
+.tags .d3{background:var(--coral);color:#fff}
+.tags .d2{background:var(--sun);color:#1d1530}
+.tags .mood{background:var(--mint)}
+.borrow{margin:0}
+.borrow b{color:var(--coral)}
+.links{margin-top:auto;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:14px;font-weight:700}
+.links a{padding-block:6px}
+.credit{font-size:13px;color:var(--soft);margin:0}
+footer{font-size:14px;color:var(--soft)}
+footer p{max-width:80ch;margin:0 0 8px}
+@media(prefers-reduced-motion:no-preference){article{transition:transform .15s}article:hover{transform:translateY(-2px)}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+<h1>Find the Baby look board</h1>
+<p>Every game, place and study the prior-art survey found, side by side, so we can judge look and feel. Each card gives the year, 2D or true 3D, and one thing worth borrowing.</p>
+<p>The pictures are official store art or press previews, credited on each card. Where no image could be used, the card gives the title and a link. The survey found no gameplay videos with verified timestamps.</p>
+</div></header>
+<nav aria-label="Sections"><div class="scroll" id="nav"></div></nav>
+<main id="main"></main>
+<footer class="band"><div class="wrap">
+<p>Source: the Claude Research prior-art survey of 2026-12-26 (85 numbered sources), kept in the repository as docs/design-research/find-the-baby-prior-art-survey.md. The asset packs come from the open asset and engine survey, docs/design-research/assets-and-engines.md.</p>
+<p>Images remain the property of their publishers and creators and are shown for private reference only. Steam images come from each game's store page. EarthBound, ToeJam &amp; Earl, GoldenEye 007 and Descent are mood and navigation references, not assets to copy.</p>
+</div></footer>
+<script>
+{
+const steam = id => `https://store.steampowered.com/app/${id}/`;
+const sp = id => [`img/h_${id}.jpg`, `img/s_${id}_1.jpg`, `img/s_${id}_2.jpg`];
+const S = 'Steam store page';
+const groups = [
+ {id:'malls', name:'Stores and malls', note:'Big explorable shopping spaces, and the real mall that inspires ours.', items:[
+  {n:'Dead Rising', y:'2006', d:3, p:'Third-person', b:'A loop of named plazas with "You Are Here" maps on the walls, so players learn the mall fast.', src:'https://deadrising.fandom.com/wiki/Mall_Map', sl:'Mall map (fan wiki)', img:sp(427190).slice(0,2), cr:S, cu:steam(427190)},
+  {n:"Five Nights at Freddy's: Security Breach", y:'2021', d:3, p:'First-person', b:'One huge hero landmark (the main stage), with themed attraction zones branching off it.', src:steam(747660), sl:'Steam page', img:sp(747660), cr:S, cu:steam(747660), note:'Horror game: borrow the layout, not the mood.'},
+  {n:'EarthBound', y:'1994–95', d:2, p:'Top-down', mood:1, b:'A department store on several floors linked by escalators, with PA announcements that page the player. Our version: "Would the parents of a small crawling baby…"', src:'https://my.nintendo.com/news/df10eca5fd05c79a?lang=en-US', sl:'Nintendo page'},
+  {n:'Mall of America and Nickelodeon Universe', y:'1992', real:1, b:'A ring of shops around an indoor theme park with a log flume. Borrow the shape and invent every name, because the park is a licensed brand.', src:'https://www.minneapolis.org/media/news-releases/the-iconic-log-chute-ride-at-mall-of-america-turns-into-the-yule-log-chute-this-holiday-season/', sl:'Visitor bureau release'}
+ ]},
+ {id:'babies', name:'Babies and near-miss comedy', note:'A baby who goes looking for trouble works as comedy, as long as nobody ever gets hurt.', items:[
+  {n:"Who's Your Daddy?!", y:'2015', d:3, p:'First-person', b:'The baby-versus-hazards engine is proven. Its dark, Teen-rated tone is exactly what to avoid: our baby is curious, and every hazard ends in a harmless gag.', src:steam(427730), sl:'Steam page', img:sp(427730), cr:S, cu:steam(427730)},
+  {n:'Untitled Goose Game', y:'2019', d:3, p:'Three-quarter top-down', b:'The baby is our goose: a few readable verbs, comedy from the world reacting, and flat untextured colour that is cheap in a browser.', src:'https://www.acmi.net.au/works/121785--untitled-goose-game/', sl:'ACMI collection', img:sp(837470), cr:S, cu:steam(837470)},
+  {n:'Octodad: Dadliest Catch', y:'2014', d:3, p:'Third-person', b:'Comedy rewards, it does not punish. A near miss is a set-piece, not a fail state.', src:'https://www.gamedeveloper.com/design/octodad-dadliest-catch-post-mortem-pt-3-design', sl:'Design postmortem', img:sp(224480), cr:S, cu:steam(224480)},
+  {n:'Rugrats: Search for Reptar', y:'1998', d:3, p:'Third-person', b:'A supermarket seen from baby height. Try short "baby-cam" cutaways as hints.', src:'https://en.wikipedia.org/wiki/Rugrats:_Search_for_Reptar', sl:'Wikipedia (secondary)'}
+ ]},
+ {id:'parents', name:'Worried parents and physical comedy', note:'The survey found no animation talk on worried-parent runs, so these co-op games stand in for parent body language.', items:[
+  {n:'Overcooked', y:'2016', d:3, p:'Overhead', b:'Moments that need both parents, such as one holding the lift door while the other scoops the baby.', src:'https://www.gamedeveloper.com/design/game-design-deep-dive-building-truly-cooperative-play-in-i-overcooked-i-', sl:'Design deep dive', img:sp(448510), cr:S, cu:steam(448510)},
+  {n:'Moving Out', y:'2020', d:3, p:'Isometric', b:'Floppy physical comedy, plus an assist mode (slower baby, stronger hints) for mixed-age families.', src:steam(996770), sl:'Steam page', img:sp(996770), cr:S, cu:steam(996770)}
+ ]},
+ {id:'split', name:'Split-screen readability', note:'How couch split-screen and maps keep every player oriented.', items:[
+  {n:'GoldenEye 007', y:'1997', d:3, p:'First-person', mood:1, b:'Peeking at a friend\'s quarter of the screen is a feature in co-op search: you can see where your partner is.', src:'https://www.gamespot.com/articles/the-goldeneye-007-that-never-was/1100-6391465/', sl:'GameSpot history'},
+  {n:'Perfect Dark', y:'2000', d:3, p:'First-person', b:'Offer both horizontal and vertical splits; vertical often suits a wide TV better for first-person views.', src:'https://en.wikipedia.org/wiki/Perfect_Dark', sl:'Wikipedia (secondary)'},
+  {n:'Halo: Combat Evolved', y:'2001', d:3, p:'First-person', b:'A whole campaign in two-player split-screen co-op. Split-screen is easy to cut later, so protect it early.', src:steam(976730), sl:'Steam page (collection)', img:sp(976730), cr:'Steam page of Halo: The Master Chief Collection, not the 2001 original', cu:steam(976730)},
+  {n:'ToeJam & Earl', y:'1991', d:2, p:'Three-quarter top-down', mood:1, b:'One shared view while players are close, splitting when they move apart. Merge the screens when both parents are near the baby.', src:'https://www.mobygames.com/game/7247/toejam-earl/', sl:'MobyGames (secondary)', img:sp(516110), cr:'Steam page of the 2019 remake Back in the Groove!, not the 1991 original', cu:steam(516110)},
+  {n:'Descent', y:'1995', d:3, p:'First-person, six degrees of freedom', mood:1, b:'An automap that fills in as you explore, with markers you can drop. Ours: a shared mall map on the phone with "baby was here!" pins.', src:steam(273570), sl:'Steam page', img:sp(273570), cr:S, cu:steam(273570)},
+  {n:'Kevin Lynch, The Image of the City', y:'1960', real:1, b:'Paths, edges, districts, nodes and landmarks. Each wing is a colour-coded district, the atriums are nodes, and a flume mountain visible from everywhere is the landmark.', src:'https://en.wikipedia.org/wiki/The_Image_of_the_City', sl:'Wikipedia (secondary)'}
+ ]},
+ {id:'phones', name:'Phone controllers', note:'Phones as controllers in a browser, and how to play without looking down.', items:[
+  {n:'The Jackbox Party Pack', y:'2014–', d:2, p:'Phone interface', b:'Join with a room code in any phone browser, no app. Show each player private information on their own phone.', src:'https://www.jackboxgames.com/page/phone-party-games', sl:'Jackbox page', img:sp(331670).slice(0,2), cr:S, cu:steam(331670)},
+  {n:'AirConsole', y:'2015', d:0, p:'Browser console', b:'Use WebRTC where you can, and make movement floaty enough to hide about 100 ms of lag.', src:'https://techcrunch.com/2015/10/23/airconsole/', sl:'TechCrunch'},
+  {n:"Nintendo Land: Luigi's Ghost Mansion", y:'2012', d:3, p:'Top-down', b:'Controllers rumble when the hidden player is near. Our version: the phone vibrates when the baby is close, and a giggle gives a periodic reveal.', src:'http://www.nintendoworldreport.com/review/32587/nintendo-land-wii-u', sl:'Nintendo World Report review'},
+  {n:'Keep Talking and Nobody Explodes', y:'2015', d:3, p:'First-person', b:'Split information so players must talk: "I hear giggling near the pretzel stand!"', src:steam(341800), sl:'Steam page', img:sp(341800), cr:S, cu:steam(341800)}
+ ]},
+ {id:'search', name:'Co-op search and hide-and-seek', note:'Finding something hard to see, together.', items:[
+  {n:"Prop Hunt (Garry's Mod)", y:'c. 2007', d:3, p:'First-person', b:'Hiding among look-alike objects. Ours: the baby in a pile of plush toys, with a gentle penalty for a wrong guess.', src:'https://wiki.facepunch.com/gmod/gamemodes/PropHunt', sl:'Facepunch wiki', img:sp(4000), cr:"Steam page of the base game, Garry's Mod", cu:steam(4000)},
+  {n:'We Were Here', y:'2017', d:3, p:'First-person', b:'Separated players talk only by walkie-talkie. The phones could carry a ping or a talk channel.', src:steam(582500), sl:'Steam page', img:sp(582500), cr:S, cu:steam(582500)},
+  {n:'Lethal Company', y:'2023', d:3, p:'First-person', b:'Splitting up to search a big interior is tense and fun. Keep the search and swap the fear for silliness.', src:steam(1966720), sl:'Steam page', img:sp(1966720), cr:S, cu:steam(1966720), note:'Horror game: borrow the structure, not the mood.'},
+  {n:'Hidden Folks', y:'2017', d:2, p:'Top-down, pan and zoom', b:'Everything reacts when poked. Racks, bushes and ball pits answer with a joke, and sometimes with the baby.', src:'https://hiddenfolks.com/company', sl:'Hidden Folks site', img:sp(435400), cr:S, cu:steam(435400)}
+ ]},
+ {id:'procedural', name:'Furniture mazes and generated buildings', note:'For the future furniture-store level and a mall generator.', items:[
+  {n:'3008 (Roblox)', y:'2019', d:3, p:'Third-person', b:'An endless furniture store is a proven hook. It is also a legal tripwire: invent the brand, colours and layout.', src:'https://www.rolimons.com/game/2768379856', sl:'Rolimons stats'},
+  {n:'The Store Is Closed', y:'Not yet released', d:3, p:'First-person', b:'A co-op furniture-store maze that had to change its look after IKEA\'s lawyers wrote to its developer.', src:steam(1593010), sl:'Steam page', img:sp(1593010), cr:S, cu:steam(1593010)},
+  {n:'Spelunky', y:'2008', d:2, p:'Side view', b:'Guarantee a route first, then fill rooms from templates. Ours: a connected path between landmark nodes across floors.', src:'http://www.fdg2015.org/papers/fdg2015_paper_18.pdf', sl:'FDG 2015 paper', img:sp(239350), cr:S, cu:steam(239350)},
+  {n:'Bad North', y:'2018', d:3, p:'Top-down', b:'Wave Function Collapse in a shipped game. Use it only for local decoration such as kiosks, planters and shelf aisles.', src:'https://www.gamedeveloper.com/game-platforms/how-townscaper-works-a-story-four-games-in-the-making', sl:'Game Developer article', img:sp(688420), cr:S, cu:steam(688420)},
+  {n:'Townscaper', y:'2020', d:3, p:'Top-down', b:'The same solver makes cosy, colourful towns that always fit together, a good mood reference for cheerful generated architecture.', src:'https://www.gamedeveloper.com/game-platforms/how-townscaper-works-a-story-four-games-in-the-making', sl:'Game Developer article', img:sp(1291340), cr:S, cu:steam(1291340)},
+  {n:'Constrained-growth floor plans', y:'2010', real:1, b:'Rooms grow on a grid under size and adjacency rules, then corridors are carved; it extends to many floors. A fit for store footprints.', src:'https://publications.tno.nl/publication/104066/Yar9HQ/lopes-2010-constrained.pdf', sl:'Lopes et al. paper'}
+ ]},
+ {id:'assets', name:'Candidate 3D asset packs', note:'From the open asset survey: free CC0 packs that could build the store. Preview images from each pack\'s own page.', items:[
+  {n:'KayKit Furniture Bits', y:'Kay Lousberg', asset:1, b:'Chunky, charming toy furniture sharing one small texture. Recolour it away from blue with yellow.', src:'https://kaylousberg.itch.io/furniture-bits', sl:'itch.io page', img:['img/a_kaykit-furniture.png'], cr:'itch.io pack page', cu:'https://kaylousberg.itch.io/furniture-bits', fit:1},
+  {n:'KayKit Restaurant Bits', y:'Kay Lousberg', asset:1, b:'The same toy style for a food court.', src:'https://kaylousberg.itch.io/restaurant-bits', sl:'itch.io page', img:['img/a_kaykit-restaurant.png'], cr:'itch.io pack page', cu:'https://kaylousberg.itch.io/restaurant-bits', fit:1},
+  {n:'Tiny Treats House Plants', y:'Isa Lousberg', asset:1, b:'The prettiest of the stylised sets, made to match KayKit.', src:'https://tinytreats.itch.io/house-plants', sl:'itch.io page', img:['img/a_tinytreats-plants.png'], cr:'itch.io pack page', cu:'https://tinytreats.itch.io/house-plants', fit:1},
+  {n:'Kenney Mini Shop', y:'Kenney', asset:1, b:'The only free set with stocked shelves, a cart, a register and a clothes rack.', src:'https://kenney.nl/assets/mini-shop', sl:'Kenney page', img:['img/a_mini-shop.png'], cr:'Kenney pack page', cu:'https://kenney.nl/assets/mini-shop', fit:1},
+  {n:'Kenney Mini Characters', y:'Kenney', asset:1, b:'The best-looking free people, for the parent. No free crawling baby exists.', src:'https://kenney.nl/assets/mini-characters', sl:'Kenney page', img:['img/a_mini-characters.png'], cr:'Kenney pack page', cu:'https://kenney.nl/assets/mini-characters', fit:1},
+  {n:'Poly Haven sofa and studio light', y:'Poly Haven', asset:1, b:'The photoreal fallback: CC0 furniture, plus an HDRI used only for lighting.', src:'https://polyhaven.com/a/sofa_02', sl:'Poly Haven sofa_02', img:['img/a_polyhaven-sofa.png','img/a_polyhaven-studio.png'], cr:'Poly Haven asset pages', cu:'https://polyhaven.com/license', fit:1}
+ ]}
+];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dim = it => it.asset ? '<span>CC0 asset pack</span>' : it.real ? '<span>Real world / research</span>' : it.d === 3 ? '<span class="d3">True 3D</span>' : it.d === 2 ? '<span class="d2">2D</span>' : '<span>2D and 3D games</span>';
+const pics = it => {
+ if (!it.img) return `<div class="ph">${esc(it.n)}<small>No image used; follow the link below</small></div>`;
+ const cls = ['pics', it.img.length === 1 ? 'one' : '', it.fit ? 'fit' : ''].join(' ');
+ const two = it.img.length === 2 ? ' style="grid-template-columns:1fr 1fr;grid-template-rows:1fr"' : '';
+ return `<div class="${cls}"${two}>${it.img.map((s, i) => `<img src="${esc(s)}" alt="${esc(it.n)}, ${i ? 'screenshot ' + i : 'store art'}" loading="lazy" style="${it.img.length === 2 ? 'grid-row:auto' : ''}">`).join('')}</div>`;
+};
+const card = it => `<article>${pics(it)}<div class="body">
+ <h3>${esc(it.n)}</h3>
+ <div class="tags"><span>${esc(it.y)}</span>${dim(it)}${it.p ? `<span>${esc(it.p)}</span>` : ''}${it.mood ? '<span class="mood">Mood reference</span>' : ''}</div>
+ <p class="borrow"><b>Borrow:</b> ${esc(it.b)}</p>
+ ${it.note ? `<p class="credit">${esc(it.note)}</p>` : ''}
+ <div class="links"><a href="${esc(it.src)}" target="_blank" rel="noopener">Source: ${esc(it.sl)}</a><span class="credit">Gameplay video: ${it.asset || it.real ? 'n/a' : 'none found'}</span></div>
+ ${it.img ? `<p class="credit">Images: <a href="${esc(it.cu)}" target="_blank" rel="noopener">${esc(it.cr)}</a></p>` : ''}
+</div></article>`;
+document.getElementById('nav').innerHTML = groups.map(g => `<a href="#${g.id}">${esc(g.name)}</a>`).join('');
+document.getElementById('main').innerHTML = groups.map(g => `<section class="band" id="${g.id}"><div class="wrap"><h2>${esc(g.name)}</h2><p>${esc(g.note)}</p><div class="grid">${g.items.map(card).join('')}</div></div></section>`).join('');
+}
+</script>
+</body>
+</html>
