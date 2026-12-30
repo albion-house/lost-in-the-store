@@ -1,4 +1,6 @@
 import html from './index.html'
+import favicon from './favicon-32.png'
+import touchIcon from './apple-touch-icon.png'
 import { chooseRole, lobbyForTV, seatOf, voteReplay } from './roles.js'
 import css from './style.css'
 import changelog from './changelog.html'
@@ -14,6 +16,8 @@ import { nickname, version } from './version.js'
 
 const label = version + ' · ' + nickname
 const assets = {
+  '/favicon-32.png': [favicon, 'image/png'],
+  '/apple-touch-icon.png': [touchIcon, 'image/png'],
   '/': [
     html.replaceAll('{{version}}', version).replaceAll('{{label}}', label),
     'text/html'
@@ -457,7 +461,7 @@ export default {
       const [body, type] = assets[url.pathname]
       return new Response(body, {
         headers: {
-          'Content-Type': type + '; charset=utf-8',
+          'Content-Type': type.startsWith('image/') ? type : type + '; charset=utf-8',
           // The page names the big files by release, so a browser keeps them.
           'Cache-Control':
             url.searchParams.get('v') === version
